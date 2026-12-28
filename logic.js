@@ -1,5 +1,5 @@
 // Logica pura: nessun accesso a pagina o archivio, così si può provare da sola.
-import { MUSCLES, UNITS, defaultExercises, defaultPlan } from './plan.js';
+import { MUSCLES, UNITS, defaultExercises, defaultPlan, isVideoUrl } from './plan.js';
 
 export const SCHEMA = 2;
 export const APP_ID = 'allenamenti-pwa';
@@ -126,6 +126,11 @@ export function order(session) {
     }
   });
   return out;
+}
+// In coppia l'altro esercizio fa da recupero. Se resta solo lo stesso, servono almeno 90 secondi.
+export function restAfter(session, at, next) {
+  const b = session.blocks[at.b];
+  return b.rest && b.items.length > 1 && next && next.b === at.b && next.i === at.i ? Math.max(b.rest, 90) : b.rest;
 }
 export function nextSet(session, from = null) {
   const l = order(session), k = from ? l.findIndex((p) => samePos(p, from)) : -1;
@@ -513,12 +518,14 @@ const unique = (a, k, what) => { need(new Set(a.map((x) => x[k])).size === a.len
 const TIME_MAX = 4102444800000;
 const unitIds = Object.keys(UNITS), types = ['upper', 'lower', 'altro'];
 
+const videoUrl = (v) => { str(v, 'video', 500); need(v === '' || isVideoUrl(v), 'video'); return v; };
 const normExercise = (e) => {
   obj(e, 'esercizio');
   return {
     id: id(e.id, 'esercizio'), name: id(e.name, 'nome esercizio'), muscle: one(e.muscle, MUSCLES, 'muscolo'), unit: one(e.unit, unitIds, 'tipo di carico'),
     step: val(e.step, 'scatto', 0.1, 100), uni: !!e.uni, monitored: !!e.monitored, note: str(e.note ?? '', 'nota', 2000),
     alts: list(e.alts, 'alternative', 100).map((a) => id(a, 'alternative')), archived: !!e.archived,
+    ...(typeof e.video === 'string' && { video: videoUrl(e.video) }),
   };
 };
 const normBlocks = (blocks, fn) => list(blocks, 'blocchi', 60).map((b) => {

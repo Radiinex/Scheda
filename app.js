@@ -1,5 +1,5 @@
 import * as L from './logic.js';
-import { MUSCLES, UNITS, defaultExercises, defaultPlan } from './plan.js';
+import { MUSCLES, UNITS, defaultExercises, defaultPlan, defaultVideo, videoOf, videoTip, isVideoUrl } from './plan.js';
 import * as db from './db.js';
 import { lineChart } from './chart.js';
 
@@ -327,6 +327,9 @@ function cell(uni, get) {
   return `<em>S</em> ${entryText(l)}<br><em>D</em> ${entryText(r)}${[l, r].some((e) => e && e.rir !== null) ? `<small>margine ${rirOf(l)} / ${rirOf(r)}</small>` : ''}`;
 }
 
+// Il video si apre fuori dall'app; seduta e timer restano salvati
+const videoLink = (e, cls = '', text = 'Video') => (videoOf(e) ? `<a class="${cls}" data-video href="${esc(videoOf(e))}" target="_blank" rel="noopener noreferrer">${text}</a>` : '');
+
 function viewSession(s) {
   const edit = s.endedAt !== null, mon = rules().monitored;
   const blocks = s.blocks.map((b, bi) => `<section class="block">
@@ -339,9 +342,9 @@ function viewSession(s) {
           <span class="was">${was || '–'}</span><span class="now">${cell(it.uni, (side) => L.getEntry(it, si, side))}</span>${L.isFull(it, l) ? CHECK : ''}</button>`;
       }).join('');
       const memo = [it.pain !== null ? `Fastidio ${it.pain}/10` : '', it.gave ? 'Ha ceduto / si stacca' : '', it.weak ? 'Meno forza' : '', it.note].filter(Boolean).join(' · ');
-      const old = prev[0]?.item.note, tech = byId(it.exId)?.note;
-      return `<article class="ex"><div class="ex-top"><h3>${esc(nameOf(it))}</h3>
-        <p>${target(it, it.uni)}${it.unit !== 'kg' ? ` · ${UNITS[it.unit].label}` : ''} · margine ${L.rirLabel(it.rir)}</p>${tech ? `<p>${esc(tech)}</p>` : ''}</div>
+      const old = prev[0]?.item.note, ex = byId(it.exId), tech = ex?.note, tip = videoTip(ex);
+      return `<article class="ex"><div class="ex-top"><div class="ex-name"><h3>${esc(nameOf(it))}</h3>${videoLink(ex)}</div>
+        <p>${target(it, it.uni)}${it.unit !== 'kg' ? ` · ${UNITS[it.unit].label}` : ''} · margine ${L.rirLabel(it.rir)}</p>${tech ? `<p>${esc(tech)}</p>` : ''}${tip ? `<p>Video: ${esc(tip)}.</p>` : ''}</div>
         ${tipHtml(s, it, bi, ii)}
         <div class="cols"><span></span><span>Ultima${prev[0] ? `, ${ago(prev[0].session.startedAt)}` : ''}</span><span>${edit ? 'Fatto' : 'Oggi'}</span><span></span></div>${rows}
         ${memo ? `<p class="memo">${esc(memo)}</p>` : ''}${old && !edit ? `<p class="memo">Nota precedente: ${esc(old)}</p>` : ''}
@@ -588,7 +591,9 @@ function exerciseSheet(id) {
     <label class="wide">Tipo di carico<select class="f" id="f-unit">${options(Object.entries(UNITS).map(([k, u]) => [k, u.name]), e.unit)}</select></label></div>
     <label class="check"><span><b>Un lato alla volta</b><small>Registra sinistra e destra separate.</small></span><input type="checkbox" id="f-uni" ${e.uni ? 'checked' : ''}></label>
     <label class="check"><span><b>Segui il fastidio</b><small>Chiede il fastidio a fine esercizio e il giorno dopo.</small></span><input type="checkbox" id="f-mon" ${e.monitored ? 'checked' : ''}></label>
-    <div class="fields"><label class="wide">Nota tecnica<textarea class="f" id="f-note" maxlength="1000">${esc(e.note)}</textarea></label></div>
+    <div class="fields"><label class="wide">Nota tecnica<textarea class="f" id="f-note" maxlength="1000">${esc(e.note)}</textarea></label>
+      <label class="wide">Video, link<input class="f" id="f-video" type="url" inputmode="url" autocomplete="off" autocapitalize="off" maxlength="500" placeholder="https://" value="${esc(videoOf(e))}"></label></div>
+    ${videoTip(e) ? `<p class="soft">Video: ${esc(videoTip(e))}.</p>` : ''}${id ? `<div class="stack">${videoLink(e, 'btn', 'Guarda il video')}</div>` : ''}
     <details><summary>Alternative (${e.alts.length})</summary>${MUSCLES.map((m) => { const l = others.filter((x) => x.muscle === m); return l.length ? `<h3>${m}</h3>${l.map(pick).join('')}` : ''; }).join('')}</details>
     <div class="stack"><button class="btn main" data-act="saveexercise" ${id ? `data-id="${esc(id)}"` : ''}>Salva</button>
     ${id ? `<button class="btn" data-act="archexercise" data-id="${esc(id)}">${e.archived ? 'Ripristina' : 'Archivia'}</button>` : ''}
@@ -750,7 +755,7 @@ const actions = {
     L.setEntry(it, at.s, at.side, { kg, reps, rir: D.rir, at: old ? old.at : isLive ? Date.now() : null });
     const saved = saveSession(s);
     if (isLive) {
-      const next = L.nextSet(s, at), rest = s.blocks[at.b].rest;
+      const next = L.nextSet(s, at), rest = L.restAfter(s, at, next);
       select(next);
       // Con i lati separati il recupero parte quando la serie è finita da entrambe le parti
       if (!old) setTimer(next && rest && L.isFull(it, it.log[at.s]) ? { end: Date.now() + rest * 1000, total: rest } : null);
@@ -934,10 +939,13 @@ const actions = {
     if (!name) { toast('Scrivi il nome.'); return; }
     if (S.exercises.some((e) => e.id !== d.id && norm(e.name) === norm(name))) { toast('Esiste già un esercizio con questo nome.'); return; }
     if (!(step >= 0.1 && step <= 100)) { toast('Controlla lo scatto minimo.'); return; }
+    const video = $('f-video').value.trim();
+    if (video && !isVideoUrl(video)) { toast('Il link del video deve iniziare con https://'); return; }
     const e = {
       id: d.id || L.uid(), name, step, muscle: $('f-muscle').value, unit: $('f-unit').value, uni: $('f-uni').checked, monitored: $('f-mon').checked, note: $('f-note').value.trim(),
       alts: [...document.querySelectorAll('[data-alt]:checked')].map((x) => x.dataset.alt), archived: byId(d.id)?.archived || false,
     };
+    if (video !== defaultVideo(e.id)) e.video = video;
     if (d.id) S.exercises[S.exercises.findIndex((x) => x.id === d.id)] = e; else S.exercises.push(e);
     closeSheet();
     if (await saveKv('exercises')) toast('Esercizio salvato');
@@ -1014,6 +1022,7 @@ async function removeSession(s) {
 }
 
 document.addEventListener('click', (e) => {
+  if (e.target.closest('a[data-video]') && !navigator.onLine) { e.preventDefault(); toast('Per il video serve la rete.'); return; }
   const el = e.target.closest('[data-act]');
   if (el && !el.disabled) actions[el.dataset.act](el.dataset);
 });
