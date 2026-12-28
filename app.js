@@ -1,5 +1,5 @@
 import * as L from './logic.js';
-import { MUSCLES, UNITS, defaultExercises, defaultPlan, defaultVideo, videoOf, videoTip, isVideoUrl, defaultPause, pauseOf } from './plan.js';
+import { MUSCLES, UNITS, defaultExercises, defaultPlan, defaultVideo, videoOf, videoTip, isVideoUrl, defaultPause, pauseOf, newStep } from './plan.js';
 import * as db from './db.js';
 import { lineChart } from './chart.js';
 import * as G from './gauge.js';
@@ -344,6 +344,7 @@ function tipHtml(s, it, b, i) {
     case 'worse': return box('pain', 'Il giorno dopo era peggio: nessun aumento.', alt);
     case 'nopain': return box('wait', 'Tutte al massimo, ma il fastidio non è registrato: nessun aumento proposto.', over ? `<button data-act="pain" ${ref}>Registra</button>` : '');
     case 'noafter': return box('wait', 'Tutte al massimo, ma il giorno dopo non è registrato: nessun aumento proposto.', `<button data-act="after" data-id="${esc(g.sid)}">Rispondi</button>`);
+    case 'reps': return box('', `${over ? 'Tutte al massimo. La prossima volta resta' : 'Resta'} a ${kgText(g.kg)} e sali fino a ${g.goal} ripetizioni in ogni serie${over && g.wait ? ', se il giorno dopo non è peggio' : ''}: ${kgText(g.next)} è un salto grande.`);
     default: {
       const what = g.kg === null ? 'aumenta la difficoltà' : g.type === 'level' ? `porta ogni serie a ${kgText(g.kg)}` : `prova ${kgText(g.kg)}`;
       if (over) return box('', `Tutte al massimo. La prossima volta ${what}${g.wait ? ', se il giorno dopo non è peggio' : ''}.`);
@@ -710,7 +711,7 @@ function viewExercises() {
     ${old.length ? `<h2>Archiviati</h2><div class="list">${old.map(row).join('')}</div>` : ''}`;
 }
 function exerciseSheet(id) {
-  const e = byId(id) || { name: '', muscle: MUSCLES[0], unit: 'kg', step: 2.5, uni: false, monitored: false, note: '', alts: [], archived: false };
+  const e = byId(id) || { name: '', muscle: MUSCLES[0], unit: 'kg', step: 5, uni: false, monitored: false, note: '', alts: [], archived: false };
   const others = S.exercises.filter((x) => x.id !== id && (!x.archived || e.alts.includes(x.id)));
   const pick = (x) => `<label class="check"><span>${esc(x.name)}</span><input type="checkbox" data-alt="${esc(x.id)}" ${e.alts.includes(x.id) ? 'checked' : ''}></label>`;
   sheet(`<h2>${id ? esc(e.name) : 'Nuovo esercizio'}</h2><div class="fields">
@@ -1026,7 +1027,7 @@ const actions = {
     const ups = L.itemsOf(s).filter((i) => L.setsDone(i)).map((i) => [i, L.outcome(i, s, rules())]).filter(([, o]) => o);
     const text = (o) => ({
       stop: 'nessun aumento<br>controllo medico consigliato', pain: `nessun aumento<br>fastidio ${o.pain}/10`, worse: 'nessun aumento', nopain: 'nessun aumento<br>fastidio non registrato',
-      up: o.kg === null ? 'più difficoltà' : kgText(o.kg), level: `tutte a ${kgText(o.kg)}`,
+      up: o.kg === null ? 'più difficoltà' : kgText(o.kg), level: `tutte a ${kgText(o.kg)}`, reps: `${kgText(o.kg)}<br>fino a ${o.goal} ripetizioni`,
     }[o.type] + (o.wait ? '<br>se il giorno dopo non è peggio' : ''));
     actions.closesession();
     sheet(`<h2>${esc(s.name)} salvata</h2><p>${n} serie in ${plural(Math.round((s.endedAt - s.startedAt) / 60000), 'minuto', 'minuti')}.</p>
@@ -1214,6 +1215,8 @@ document.addEventListener('focusin', (e) => { if (e.target.id === 'kg' || e.targ
 document.addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('input')) e.target.blur(); });
 
 document.addEventListener('change', (e) => {
+  // Scatto di partenza secondo l'attrezzo, se non l'hai già cambiato
+  if (e.target.id === 'f-unit' && [1.5, 5].includes(num($('f-step').value))) $('f-step').value = ['mano', 'uno'].includes(e.target.value) ? '1,5' : '5';
   const t = e.target;
   if (t.dataset.set) {
     S.settings[t.dataset.set] = t.checked;
@@ -1285,6 +1288,15 @@ async function loadState() {
   });
   // Il cruscotto nasce scuro: una volta sola, poi vale quello che scegli in Aspetto
   if (d.settings && !d.settings.look) { S.settings.theme = 'dark'; await db.setKv({ settings: S.settings }); }
+  if (d.plan && (d.settings?.look || 0) < 2) { // scatti nuovi, una volta sola
+    d.exercises = d.exercises.map((e) => ({ ...e, step: newStep(e.id, e.step) }));
+    for (const s of S.sessions.filter((x) => x.endedAt === null)) {
+      L.itemsOf(s).forEach((i) => { i.step = newStep(i.exId, i.step); });
+      await db.put('sessions', s);
+    }
+    S.settings.look = 2;
+    await db.setKv({ exercises: d.exercises, settings: S.settings });
+  }
   if (d.plan) { S.plan = d.plan; S.exercises = d.exercises; } else { // primo avvio
     S.plan = defaultPlan();
     S.exercises = defaultExercises();

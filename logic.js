@@ -42,7 +42,7 @@ export const weekStart = (key) => addDays(key, -((new Date(dayToMs(key)).getDay(
 const dIt = (key) => key.split('-').reverse().join('/');
 
 export const DEFAULT_SETTINGS = {
-  theme: 'dark', look: 1, sound: true, loud: false, wake: true, lastBackup: null, painLimit: 2,
+  theme: 'dark', look: 2, sound: true, loud: false, wake: true, lastBackup: null, painLimit: 2,
   goals: { kgBody: null, waist: null, kcal: null, protein: null, carbs: null, fat: null },
 };
 export const DEFAULT_BLOCK = { n: 1, start: null, weeks: 10 };
@@ -144,7 +144,12 @@ export function rampItems(session) {
     return true;
   });
 }
-export const rampKg = (kg, pct, step) => (kg ? round(Math.max(1, Math.round(round((kg * pct) / step, 6))) * step) : null);
+export function rampKg(kg, pct, step) {
+  if (!kg) return null;
+  let n = Math.max(1, Math.round(round((kg * pct) / step, 6)));
+  if (n > 1 && round(n * step) >= kg) n--; // con scatti grandi il 90% può arrivare al peso di lavoro
+  return round(n * step);
+}
 
 export function nextSet(session, from = null) {
   const l = order(session), k = from ? l.findIndex((p) => samePos(p, from)) : -1;
@@ -201,6 +206,13 @@ export function prefill(sessions, session, pos) {
 // Almeno il 2%, arrotondato allo scatto possibile
 export const increase = (kg, step) => round(kg + Math.max(1, Math.ceil(round((kg * 0.02) / step, 6))) * step);
 
+// Salto oltre il 10%: quante ripetizioni servono col peso di oggi per farne ancora `min` col prossimo.
+// Stima con la formula di Epley, mai oltre 20. Se il salto è piccolo, null.
+export function repsBefore(kg, next, min, max) {
+  if (round(next / kg, 6) <= 1.1) return null;
+  return Math.max(max + 1, Math.min(20, Math.ceil(round(30 * ((next / kg) * (1 + min / 30) - 1), 6))));
+}
+
 // Tutte le serie previste al massimo? -> cosa fare. Altrimenti null.
 export function evaluate(item, target = item) {
   const full = item.log.filter((l) => isFull(item, l)).length, all = entries(item);
@@ -208,7 +220,9 @@ export function evaluate(item, target = item) {
   const loads = all.map((e) => e.kg);
   if (loads.some((k) => k === null) || !Math.max(...loads)) return { type: 'up', kg: null };
   const top = Math.max(...loads);
-  return loads.every((k) => k === top) ? { type: 'up', kg: increase(top, target.step) } : { type: 'level', kg: top };
+  if (!loads.every((k) => k === top)) return { type: 'level', kg: top };
+  const next = increase(top, target.step), goal = repsBefore(top, next, target.min, target.max);
+  return goal && all.some((x) => x.reps < goal) ? { type: 'reps', kg: top, next, goal } : { type: 'up', kg: next };
 }
 
 const maxPain = (items) => items.reduce((m, i) => (i.pain === null ? m : Math.max(m ?? 0, i.pain)), null);
@@ -630,7 +644,7 @@ export function parseBackup(text) {
     plan: normPlan(d.plan, new Set(exercises.map((e) => e.id))),
     block: { n: int(b.n, 'blocco', 1, 1000), start: b.start, weeks: int(b.weeks, 'durata blocco', 1, 52) },
     settings: {
-      theme: one(g.theme, ['auto', 'light', 'dark'], 'tema'), look: 1, sound: !!g.sound, loud: !!g.loud, wake: !!g.wake,
+      theme: one(g.theme, ['auto', 'light', 'dark'], 'tema'), look: g.look === 2 ? 2 : 1, sound: !!g.sound, loud: !!g.loud, wake: !!g.wake,
       lastBackup: val(g.lastBackup, 'data backup', 0, TIME_MAX, true), painLimit: int(g.painLimit, 'soglia', 0, 9), goals: normFields(g.goals),
     },
     sessions: unique(list(d.sessions, 'sedute').map(normSession), 'id', 'sedute duplicate'),
