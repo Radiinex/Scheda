@@ -1,0 +1,93 @@
+// Archivio esercizi e scheda iniziale. Servono solo al primo avvio:
+// dopo, valgono le modifiche fatte nell'app.
+
+export const MUSCLES = [
+  'Petto', 'Schiena', 'Quadricipiti', 'Femorali', 'Glutei', 'Polpacci',
+  'Deltoidi laterali', 'Bicipiti', 'Tricipiti', 'Altro',
+];
+
+// Tipo di carico. `load`: i kg sono obbligatori.
+export const UNITS = {
+  kg: { label: 'kg', name: 'Kg totali', load: true },
+  mano: { label: 'kg per mano', name: 'Kg per mano (due manubri)', load: true },
+  uno: { label: 'kg, un manubrio', name: 'Un solo manubrio', load: true },
+  corpo: { label: 'corpo libero', name: 'Corpo libero', load: false },
+  elastico: { label: 'elastico', name: 'Elastico', load: false },
+};
+
+export function defaultExercises() {
+  const e = (id, name, muscle, unit, step, o = {}) => ({
+    id, name, muscle, unit, step,
+    uni: !!o.uni, monitored: !!o.mon, note: o.note || '', alts: o.alts || [], archived: false,
+  });
+  const uni = true, mon = true;
+  return [
+    e('spinta-cavo-braccio', 'Spinta a un braccio dal cavo basso', 'Petto', 'kg', 2.5, { uni, mon, alts: ['spinta-elastico'] }),
+    e('piegamenti-manubri', 'Piegamenti con mani sui manubri', 'Petto', 'corpo', 1, { mon, alts: ['piegamenti-rialzati'] }),
+    e('spinte-panca-15', 'Spinte manubri su panca 15°, presa neutra', 'Petto', 'mano', 1, { mon, alts: ['floor-press'] }),
+    e('floor-press', 'Floor press presa neutra', 'Petto', 'mano', 1, { mon }),
+    e('spinta-elastico', 'Spinta in piedi con elastico', 'Petto', 'elastico', 1, { mon }),
+    e('piegamenti-rialzati', 'Piegamenti con mani rialzate', 'Petto', 'corpo', 1, { mon }),
+    e('iliac-pulldown', 'Iliac pulldown a un braccio', 'Schiena', 'kg', 2.5, { uni, mon, alts: ['pulley-triangolo', 'lat-triangolo'],
+      note: "Braccio in alto e avanti, gomito verso l'anca, stop al fianco." }),
+    e('pulley-larga', 'Pulley con sbarra larga, gomiti aperti', 'Schiena', 'kg', 2.5, { alts: ['rematore-45', 'kelso-shrug'] }),
+    e('rematore-braccio', 'Rematore a un braccio con manubrio', 'Schiena', 'uno', 1, { uni }),
+    e('pulley-triangolo', 'Pulley col triangolo', 'Schiena', 'kg', 2.5),
+    e('lat-triangolo', 'Lat machine col triangolo', 'Schiena', 'kg', 2.5),
+    e('rematore-45', 'Rematore su panca 45°', 'Schiena', 'mano', 1),
+    e('kelso-shrug', 'Kelso shrug su panca 45°', 'Schiena', 'mano', 1),
+    e('squat-talloni', 'Squat con talloni rialzati', 'Quadricipiti', 'kg', 2.5, { alts: ['squat', 'goblet-squat'] }),
+    e('reverse-nordic', 'Reverse nordic', 'Quadricipiti', 'kg', 1, { alts: ['sissy-squat'] }),
+    e('bulgarian-split-squat', 'Bulgarian split squat, un solo manubrio', 'Quadricipiti', 'uno', 1, { uni }),
+    e('squat', 'Squat classico', 'Quadricipiti', 'kg', 2.5),
+    e('goblet-squat', 'Goblet squat', 'Quadricipiti', 'uno', 1),
+    e('sissy-squat', 'Sissy squat', 'Quadricipiti', 'corpo', 1),
+    e('rdl-bilanciere', 'RDL con bilanciere', 'Femorali', 'kg', 2.5, { alts: ['sldl', 'hip-thrust'] }),
+    e('leg-curl-cavo', 'Leg curl da seduto al cavo, una gamba', 'Femorali', 'kg', 2.5, { uni, alts: ['nordic-curl'] }),
+    e('sldl', 'SLDL', 'Femorali', 'mano', 1),
+    e('nordic-curl', 'Nordic curl assistito con elastico', 'Femorali', 'corpo', 1),
+    e('hip-thrust', 'Hip thrust con bilanciere', 'Glutei', 'kg', 2.5),
+    e('calf-una-gamba', 'Calf a una gamba', 'Polpacci', 'kg', 1, { uni }),
+    e('alzate-seduto', 'Alzate laterali da seduto con manubri', 'Deltoidi laterali', 'mano', 1, { alts: ['alzate-laterali'] }),
+    e('alzate-cavo', 'Alzate laterali a un braccio al cavo basso', 'Deltoidi laterali', 'kg', 1, { uni, alts: ['alzate-laterali'] }),
+    e('alzate-laterali', 'Alzate supportate su panca 60°', 'Deltoidi laterali', 'mano', 1),
+    e('curl-ez', 'Curl con bilanciere EZ', 'Bicipiti', 'kg', 2.5),
+    e('curl-scott', 'Curl a un braccio su panca Scott', 'Bicipiti', 'uno', 1, { uni, alts: ['curl-bayesian', 'curl-arm-blaster'] }),
+    e('curl-bayesian', 'Curl bayesian al cavo', 'Bicipiti', 'kg', 1),
+    e('curl-arm-blaster', 'Curl con arm blaster', 'Bicipiti', 'mano', 1),
+    e('estensione-incrociata', 'Estensione tricipiti incrociata al cavo, un braccio', 'Tricipiti', 'kg', 1, { uni }),
+    e('estensioni-testa', 'Estensioni sopra la testa con corda', 'Tricipiti', 'kg', 1, { mon, note: 'Carico leggero.', alts: ['pushdown-corda'] }),
+    e('pushdown-corda', 'Pushdown con corda', 'Tricipiti', 'kg', 2.5),
+  ];
+}
+
+export function defaultPlan() {
+  let n = 0;
+  // early: cosa cambia nelle prime settimane del blocco (serie o esercizio)
+  const x = (exId, sets, min, max, kg = null, early = null) => ({ slotId: `d${++n}`, exId, sets, min, max, kg, early });
+  const b = (rest, ...items) => ({ rest, items });
+  const w = (id, name, type, warmup, ...blocks) => ({ id, name, type, warmup, archived: false, blocks });
+  const warm = 'Extrarotazioni con elastico 2 × 12–15';
+  return [
+    w('upper-a', 'Upper A', 'upper', warm,
+      b(90, x('spinta-cavo-braccio', 3, 10, 15)),
+      b(90, x('iliac-pulldown', 4, 8, 12, 20)),
+      b(60, x('piegamenti-manubri', 3, 8, 15), x('curl-ez', 3, 8, 12)),
+      b(90, x('estensione-incrociata', 2, 10, 15))),
+    w('lower-a', 'Lower A', 'lower', '',
+      b(180, x('squat-talloni', 3, 6, 10, 80)),
+      b(180, x('rdl-bilanciere', 3, 8, 10, 65)),
+      b(60, x('reverse-nordic', 2, 8, 12), x('calf-una-gamba', 3, 8, 12, 30)),
+      b(90, x('alzate-seduto', 3, 10, 15, 6))),
+    w('upper-b', 'Upper B', 'upper', warm,
+      b(60, x('spinte-panca-15', 3, 8, 12, 18), x('pulley-larga', 3, 8, 12)),
+      b(90, x('rematore-braccio', 4, 8, 12)),
+      b(90, x('alzate-cavo', 3, 10, 15)),
+      b(60, x('curl-scott', 2, 8, 12), x('estensioni-testa', 2, 10, 15, null, { until: 2, exId: 'pushdown-corda', sets: null }))),
+    w('lower-b', 'Lower B', 'lower', '',
+      b(90, x('bulgarian-split-squat', 3, 8, 12, 12)),
+      b(90, x('leg-curl-cavo', 3, 8, 12)),
+      b(180, x('hip-thrust', 2, 8, 12, 70)),
+      b(90, x('calf-una-gamba', 3, 8, 12, 30, { until: 2, exId: null, sets: 2 }))),
+  ];
+}
