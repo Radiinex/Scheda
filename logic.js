@@ -251,6 +251,30 @@ export function advice(sessions, item, ref, o) {
   return up;
 }
 
+// Confronto tra due volte dello stesso esercizio, sulle serie fatte in entrambe
+const sum = (a) => a.reduce((x, y) => x + y, 0);
+export function compare(item, old) {
+  const a = entries(item), b = entries(old), n = Math.min(a.length, b.length), top = (l) => Math.max(...l.map((x) => x.kg || 0));
+  if (!n) return null;
+  const x = a.slice(0, n), y = b.slice(0, n), total = (k) => round(sum(x.map((v) => v[k] || 0)) - sum(y.map((v) => v[k] || 0)));
+  const known = [...x, ...y].every((v) => v.rir !== null);
+  return { n, from: top(b), to: top(a), reps: total('reps'), kg: total('kg'), effort: known ? total('reps') + total('rir') : 0 };
+}
+
+// Fermo: le ultime 3 volte, allo stesso peso, nessuna è andata meglio di quella prima (nemmeno con più margine).
+// Con pause oltre 3 settimane non vale. kg: il peso da cui ripartire, circa -10%; null se lo scatto è troppo grande.
+export const STALL = 3;
+export function stall(sessions, item, ref) {
+  const w = previous(sessions, item, ref).slice(0, STALL + 1);
+  if (w.length <= STALL || item.applied !== null) return null;
+  const days = [ref, ...w.map((p) => p.session)].map((s) => dayKey(s.startedAt));
+  if (days.some((k, i) => i && daysBetween(k, days[i - 1]) > 21)) return null;
+  const base = w[STALL].item, c = w.slice(0, STALL).map((p) => compare(p.item, base));
+  if (c.some((r) => !r || r.n < 2 || r.to !== r.from || r.reps > 0 || r.kg > 0 || r.effort > 0)) return null;
+  const kg = c[0].to, down = round(Math.floor(round((kg * 0.9) / item.step, 6)) * item.step);
+  return { at: kg || null, kg: kg && down >= kg * 0.8 ? down : null };
+}
+
 // Esercizio seguito a 10-15 e tutto bene nelle ultime 3 volte: si può proporre 8-12.
 // Come per gli aumenti, una risposta mancante non vale come positiva.
 export const LOWER = { min: 8, max: 12, times: 3 };

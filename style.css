@@ -416,3 +416,9 @@ main.in-session { padding-top: 0; }
 @media (max-height: 700px) {
   .gauges { max-height: 168px; } .timer .t { font-size: 28px; } .timer button { min-height: 44px; } .stepper input { font-size: 27px; }
 }
+
+/* Avviso di stallo: neutro, non è né un traguardo né un fastidio */
+.tip.flat { flex-direction: column; align-items: stretch; background: transparent; border: 1px solid var(--line); color: var(--ink); }
+.tip.flat .btns { display: flex; gap: 8px; }
+.tip.flat button { flex: 1; background: var(--ink); color: var(--surface); }
+.row .end b.up { color: var(--green); }

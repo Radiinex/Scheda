@@ -332,9 +332,16 @@ function tipHtml(s, it, b, i) {
   const ref = `data-b="${b}" data-i="${i}"`, ended = s.endedAt !== null;
   const over = L.isComplete(it) || it.stopped || ended;
   const g = over ? L.outcome(it, s, rules()) : L.advice(S.sessions, it, s, rules());
-  if (!g) return '';
   const box = (cls, text, btn = '') => `<div class="tip ${cls}"><span>${text}</span>${btn}</div>`;
   const alt = ended ? '' : `<button data-act="swap" ${ref}>Alternative</button>`;
+  if (!g) {
+    if (over || L.setsDone(it)) return '';
+    if (it.applied !== null) return box('', `Oggi riparti da ${kgText(it.applied)}.`);
+    const f = L.stall(S.sessions, it, s);
+    if (!f) return '';
+    return box('flat', `Fermo da ${L.STALL} volte${f.at ? ` a ${kgText(f.at)}` : ''}. ${f.kg ? `Scendi a ${kgText(f.kg)} e risali, oppure cambia variante.` : 'Prova una variante per qualche settimana.'}`,
+      `<div class="btns">${f.kg ? `<button data-act="apply" ${ref} data-kg="${f.kg}">Usa ${kgText(f.kg)}</button>` : ''}${alt}</div>`);
+  }
   switch (g.type) {
     case 'stop': return g.today
       ? box('pain', `Hai segnato «${g.gave ? 'ha ceduto / si stacca' : 'meno forza'}». ${ended ? 'Nessun aumento.' : 'Meglio interrompere questo esercizio per oggi.'} È consigliato un controllo medico.`,
@@ -419,8 +426,11 @@ function drawGauges() {
   }
   const it = itemAt(s, S.sel), prev = L.previous(S.sessions, it, s), last = L.lastEntry(prev, S.sel.s, S.sel.side);
   const kg = num(S.draft.kg), reps = num(S.draft.reps) || 0, load = UNITS[it.unit].load || kg !== null;
+  // Con l'obiettivo di ripetizioni la zona verde va dal massimo previsto all'obiettivo, solo a quel peso
+  const g = s.endedAt === null ? L.advice(S.sessions, it, s, rules()) : null, goal = g?.type === 'reps' ? g.goal : 0;
+  const band = goal && kg === g.kg ? [it.max, goal] : [it.min, it.max];
   // Mentre trascini la scala resta ferma; si adatta quando lasci
-  if (!box.classList.contains('hold')) box.scales = [G.kgScale(Math.max(kg || 0, last?.kg || 0, 8)), G.repsScale(Math.max(reps, last?.reps || 0, it.max + 2))];
+  if (!box.classList.contains('hold')) box.scales = [G.kgScale(Math.max(kg || 0, last?.kg || 0, 8)), G.repsScale(Math.max(reps, last?.reps || 0, it.max + 2, goal && goal + 2))];
   const [ks, rs] = box.scales;
   if (!box.dataset.drag) {
     box.dataset.drag = '1';
@@ -440,11 +450,11 @@ function drawGauges() {
     });
   }
   const main = [102, 102, 100], small = [238, 141, 62], r = load ? small : W;
-  const key = ['s', load, ks[0], rs[0], it.min, it.max, last?.kg, last?.reps].join();
+  const key = ['s', load, ks[0], rs[0], ...band, last?.kg, last?.reps].join();
   if (box.dataset.key !== key) {
     box.dataset.key = key;
     box.innerHTML = `<svg class="gauges" viewBox="0 0 304 206" role="img">${load ? G.dial({ id: 'gk', drag: 'kg', cx: main[0], cy: main[1], r: main[2], scale: ks, size: 34, ref: last?.kg, unit: it.unit === 'mano' ? 'kg per mano' : 'kg' }) : ''}${
-      load ? `<circle class="d-gap" cx="${small[0]}" cy="${small[1]}" r="67"/>` : ''}${G.dial({ id: 'gr', drag: 'reps', cx: r[0], cy: r[1], r: r[2], scale: rs, band: [it.min, it.max], size: load ? 28 : 40, ref: last?.reps, plain: load, unit: load ? 'rip.' : 'ripetizioni' })}</svg>`;
+      load ? `<circle class="d-gap" cx="${small[0]}" cy="${small[1]}" r="67"/>` : ''}${G.dial({ id: 'gr', drag: 'reps', cx: r[0], cy: r[1], r: r[2], scale: rs, band, size: load ? 28 : 40, ref: last?.reps, plain: load, unit: load ? 'rip.' : 'ripetizioni' })}</svg>`;
   }
   box.firstElementChild.setAttribute('aria-label', `${load ? `${kg === null ? 'kg da inserire' : kgText(kg)}, ` : ''}${plural(reps, 'ripetizione', 'ripetizioni')}${last ? `. L'ultima volta ${entryText(last)}` : ''}`);
   if (load) G.setDial('gk', kg || 0, ks[0], kg === null ? '–' : fmt(kg), main[0], main[1]);
@@ -1025,12 +1035,19 @@ const actions = {
     await saveSession(s);
     setTimer(null);
     const ups = L.itemsOf(s).filter((i) => L.setsDone(i)).map((i) => [i, L.outcome(i, s, rules())]).filter(([, o]) => o);
+    const cmp = L.itemsOf(s).filter((i) => L.setsDone(i)).map((i) => { const p = L.previous(S.sessions, i, s)[0]; return [i, p && L.compare(i, p.item)]; }).filter(([, c]) => c);
+    const sign = (v) => (v > 0 ? '+' : '−') + Math.abs(v);
+    const diff = (c) => (c.to !== c.from ? [c.to > c.from, `${fmt(c.from)} → ${fmt(c.to)} kg`]
+      : c.reps ? [c.reps > 0, `${sign(c.reps)} ${Math.abs(c.reps) === 1 ? 'ripetizione' : 'ripetizioni'}`]
+        : c.kg ? [c.kg > 0, c.kg > 0 ? 'più kg nelle serie' : 'meno kg nelle serie'] : c.effort > 0 ? [true, 'più margine'] : [false, 'uguale']);
+    const rows = cmp.map(([i, c]) => [i, ...diff(c)]), better = rows.filter((r) => r[1]).length;
     const text = (o) => ({
       stop: 'nessun aumento<br>controllo medico consigliato', pain: `nessun aumento<br>fastidio ${o.pain}/10`, worse: 'nessun aumento', nopain: 'nessun aumento<br>fastidio non registrato',
       up: o.kg === null ? 'più difficoltà' : kgText(o.kg), level: `tutte a ${kgText(o.kg)}`, reps: `${kgText(o.kg)}<br>fino a ${o.goal} ripetizioni`,
     }[o.type] + (o.wait ? '<br>se il giorno dopo non è peggio' : ''));
     actions.closesession();
     sheet(`<h2>${esc(s.name)} salvata</h2><p>${n} serie in ${plural(Math.round((s.endedAt - s.startedAt) / 60000), 'minuto', 'minuti')}.</p>
+      ${rows.length ? `<h3>Rispetto all'ultima volta: ${better ? `${better} su ${rows.length} ${better === 1 ? 'migliorato' : 'migliorati'}` : 'nessun miglioramento'}</h3><div class="list">${rows.map(([i, up, t]) => `<div class="row"><b>${esc(nameOf(i))}</b><span class="end">${up ? `<b class="up">${t}</b>` : t}</span></div>`).join('')}</div>` : ''}
       ${ups.length ? `<h3>La prossima volta</h3><div class="list">${ups.map(([i, o]) => `<div class="row"><b>${esc(nameOf(i))}</b><span class="end wrap">${text(o)}</span></div>`).join('')}</div>` : ''}
       <div class="stack"><button class="btn main" data-act="close">Fatto</button></div>`);
   },
