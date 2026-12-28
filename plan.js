@@ -50,12 +50,12 @@ export function defaultExercises() {
     e('sldl', 'SLDL', 'Femorali', 'mano', 1),
     e('nordic-curl', 'Nordic curl assistito con elastico', 'Femorali', 'corpo', 1),
     e('hip-thrust', 'Hip thrust con bilanciere', 'Glutei', 'kg', 2.5),
-    e('calf-una-gamba', 'Calf a una gamba', 'Polpacci', 'kg', 1, { uni, note: 'Tra una gamba e l\'altra 30-60 secondi.' }),
+    e('calf-una-gamba', 'Calf a una gamba', 'Polpacci', 'kg', 1, { uni }),
     e('alzate-seduto', 'Alzate laterali da seduto con manubri', 'Deltoidi laterali', 'mano', 1, { alts: ['alzate-laterali'], note: 'Busto dritto, senza slancio.' }),
     e('alzate-cavo', 'Alzate laterali a un braccio al cavo basso', 'Deltoidi laterali', 'kg', 1, { uni, alts: ['alzate-laterali'] }),
     e('alzate-laterali', 'Alzate supportate su panca 60°', 'Deltoidi laterali', 'mano', 1),
     e('curl-ez', 'Curl con bilanciere EZ', 'Bicipiti', 'kg', 2.5, { note: 'Contro il muro e con l\'arm blaster: glutei e parte alta della schiena appoggiati, gomiti fermi.' }),
-    e('curl-scott', 'Curl a un braccio su panca Scott', 'Bicipiti', 'uno', 1, { uni, alts: ['curl-bayesian', 'curl-arm-blaster'], note: 'Tra un braccio e l\'altro 30-60 secondi.' }),
+    e('curl-scott', 'Curl a un braccio su panca Scott', 'Bicipiti', 'uno', 1, { uni, alts: ['curl-bayesian', 'curl-arm-blaster'] }),
     e('curl-bayesian', 'Curl bayesian al cavo', 'Bicipiti', 'kg', 1),
     e('curl-arm-blaster', 'Curl con arm blaster', 'Bicipiti', 'mano', 1),
     e('estensione-braccio', 'Estensione tricipiti al cavo, un braccio appoggiato', 'Tricipiti', 'kg', 1, { uni, alts: ['estensione-incrociata', 'pushdown-corda'],
@@ -113,6 +113,11 @@ export const videoOf = (e) => (e ? e.video ?? defaultVideo(e.id) : '');
 export const videoTip = (e) => (e && e.video === undefined && Object.hasOwn(VIDEOS, e.id) && VIDEOS[e.id][1]) || '';
 export const isVideoUrl = (v) => /^https:\/\/[^\s"'<>]+$/.test(v);
 
+// Pausa tra un lato e l'altro, in secondi. Si cambia nell'esercizio.
+const PAUSES = { 'bulgarian-split-squat': 45, 'leg-curl-sdraiato': 45, 'leg-curl-cavo': 45, 'calf-una-gamba': 45, 'curl-scott': 45 };
+export const defaultPause = (id) => (Object.hasOwn(PAUSES, id) ? PAUSES[id] : 0);
+export const pauseOf = (e) => (e?.uni ? e.pause ?? defaultPause(e.id) : 0);
+
 export function defaultPlan() {
   let n = 0;
   // early: cosa cambia nelle prime settimane del blocco (serie o esercizio)
@@ -125,21 +130,21 @@ export function defaultPlan() {
       b(90, x('spinta-cavo-braccio', 3, 10, 15)),
       b(90, x('iliac-pulldown', 4, 8, 12, 20)),
       b(60, x('piegamenti-manubri', 3, 8, 15), x('curl-ez', 3, 8, 12)),
-      b(90, x('estensione-braccio', 2, 10, 15))),
+      b(90, x('estensione-braccio', 2, 8, 12))),
     w('lower-a', 'Lower A', 'lower', '',
-      b(180, x('squat-talloni', 3, 6, 10, 80)),
-      b(180, x('rdl-bilanciere', 3, 8, 10, 65)),
+      b(180, x('squat-talloni', 3, 5, 8, 80)),
+      b(180, x('rdl-bilanciere', 3, 6, 10, 65)),
       b(60, x('reverse-nordic', 2, 8, 12), x('calf-una-gamba', 3, 8, 12, 30)),
-      b(90, x('alzate-seduto', 3, 10, 15, 6))),
+      b(90, x('alzate-seduto', 3, 8, 12, 6))),
     w('upper-b', 'Upper B', 'upper', warm,
       b(60, x('spinte-panca-15', 3, 8, 12, 18), x('pulley-larga', 3, 8, 12)),
-      b(90, x('rematore-braccio', 4, 8, 12)),
-      b(90, x('alzate-cavo', 3, 10, 15)),
+      b(90, x('rematore-braccio', 4, 6, 10)),
+      b(90, x('alzate-cavo', 3, 8, 12)),
       b(60, x('curl-scott', 2, 8, 12), x('estensioni-testa', 2, 10, 15, null, { until: 2, exId: 'pushdown-corda', sets: null }))),
     w('lower-b', 'Lower B', 'lower', '',
       b(120, x('bulgarian-split-squat', 3, 8, 12, 12)),
       b(90, x('leg-curl-sdraiato', 3, 8, 12)),
-      b(180, x('hip-thrust', 2, 8, 12, 70)),
+      b(180, x('hip-thrust', 2, 6, 10, 70)),
       b(90, x('calf-una-gamba', 3, 8, 12, 30, { until: 2, exId: null, sets: 2 }))),
   ];
 }

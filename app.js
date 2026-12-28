@@ -1,7 +1,8 @@
 import * as L from './logic.js';
-import { MUSCLES, UNITS, defaultExercises, defaultPlan, defaultVideo, videoOf, videoTip, isVideoUrl } from './plan.js';
+import { MUSCLES, UNITS, defaultExercises, defaultPlan, defaultVideo, videoOf, videoTip, isVideoUrl, defaultPause, pauseOf } from './plan.js';
 import * as db from './db.js';
 import { lineChart } from './chart.js';
+import * as G from './gauge.js';
 
 const { fmt, num } = L;
 const $ = (id) => document.getElementById(id);
@@ -120,6 +121,7 @@ const itemAt = (s, p) => s.blocks[p.b].items[p.i];
 
 function select(pos) {
   S.sel = pos;
+  S.closed = false;
   const s = current();
   if (!pos || !s) { S.draft = null; return; }
   const v = L.getEntry(itemAt(s, pos), pos.s, pos.side) || L.prefill(S.sessions, s, pos);
@@ -132,7 +134,7 @@ function openSession(id) {
   render(true);
   showSelected();
 }
-const showSelected = () => document.querySelector('.set[aria-pressed="true"]')?.scrollIntoView({ block: 'center' });
+const showSelected = () => document.querySelector('.cell[aria-pressed="true"]')?.closest('.ex').scrollIntoView({ block: 'start' });
 
 /* ---------- Timer, suono, schermo ---------- */
 
@@ -192,7 +194,7 @@ function tick() {
   if (!n) return;
   const txt = (left <= 0 ? '+' : '') + L.clock(left);
   if (n.firstChild.data !== txt) n.firstChild.data = txt;
-  $('bar').style.transform = `scaleX(${Math.min(1, Math.max(0, (t.end - Date.now()) / (t.total * 1000)))})`;
+  moveTimeDial();
 }
 
 let lock = null, locking = false;
@@ -227,8 +229,10 @@ function render(top = false) {
   const views = { home: viewHome, storico: viewHistory, progressi: viewProgress, corpo: viewBody, altro: viewOther };
   const pages = { plan: viewPlan, exercises: viewExercises, medical: viewMedical, block: viewBlock, goals: viewGoals };
   v.innerHTML = s ? viewSession(s) : S.page ? pages[S.page.k]() : views[S.tab]();
+  v.classList.toggle('in-session', !!s);
   v.scrollTop = top ? 0 : y;
   if (!s && !S.page && S.tab === 'progressi') drawChart();
+  moveHomeDial();
   const tabs = $('tabs');
   tabs.hidden = !!s;
   tabs.innerHTML = TABS.map(([k, n]) => `<button data-act="tab" data-tab="${k}" ${S.tab === k ? 'aria-current="page"' : ''}>
@@ -254,25 +258,55 @@ function viewHome() {
   const yn = (k, text) => `<div class="yn"><span>${text}</span>${[[true, 'Sì'], [false, 'No']].map(([v, n]) =>
     `<button data-act="tomorrow" data-k="${k}" data-v="${v}" aria-pressed="${q[k] === v}">${n}</button>`).join('')}</div>`;
   const others = activePlan().filter((w) => w.id !== rec?.workout?.id);
+  const planned = (w) => w.blocks.flatMap((b) => b.items).reduce((n, i) => n + L.resolveSlot(i, week()).sets, 0);
   return `<h1>${act ? 'Seduta in corso' : 'Oggi'}</h1>${installNote()}${updateNote()}${blockNote()}
-    ${act ? `<div class="starts"><button class="start next" data-act="open" data-id="${esc(act.id)}"><b>${esc(act.name)}</b>
-      <span>${L.countDone(act)} serie su ${L.countAll(act)} · iniziata ${ago(act.startedAt)} alle ${timeIt(act.startedAt)}</span><i>Riprendi</i></button></div>` : `
-    <div class="starts">${rec.workout ? `<button class="start next" data-act="start" data-id="${esc(rec.workout.id)}"><b>${esc(rec.workout.name)}</b><span>${sub(rec.workout)}</span><i>Inizia</i></button>`
+    ${act ? `<div class="starts"><button class="start next" data-act="open" data-id="${esc(act.id)}"><b>${esc(act.name)}</b>${homeDial(L.countDone(act), L.countAll(act))}
+      <span>Iniziata ${ago(act.startedAt)} alle ${timeIt(act.startedAt)}</span><i>Riprendi</i></button></div>` : `
+    <div class="starts">${rec.workout ? `<button class="start next" data-act="start" data-id="${esc(rec.workout.id)}"><b>${esc(rec.workout.name)}</b>${homeDial(0, planned(rec.workout))}<span>${sub(rec.workout)}</span><i>Inizia</i></button>`
       : '<div class="start rest"><b>Riposo</b></div>'}</div>
     <p class="why">${esc(rec.reason)}</p>
     <div class="card asks">${yn('train', 'Domani puoi allenarti?')}${yn('tennis', 'Domani giochi a tennis?')}
       ${next ? `<p class="soft">Domani toccherebbe a ${esc(next.workout?.name || 'riposo')}.</p>` : ''}</div>`}
     ${others.length ? `<h2>${rec?.workout ? 'Oppure scegli tu' : 'Tutte le sedute'}</h2><div class="starts">${others.map((w) =>
       `<button class="start" data-act="start" data-id="${esc(w.id)}"><b>${esc(w.name)}</b><span>${sub(w)}</span></button>`).join('')}</div>` : ''}
-    ${volumeCard(today)}${backupNote(done)}`;
+    ${weekStrip(today)}${volumeCard(today)}${backupNote(done)}`;
+}
+// Il contagiri della seduta: serie fatte sul totale
+const doneSets = (s) => L.itemsOf(s).map((i) => [i.log.length, L.setsDone(i)]);
+function homeDial(done, all) {
+  return `<svg class="gauges" viewBox="0 0 304 206" role="img" aria-label="${done} serie su ${all}" data-home="${done}/${all}">${
+    G.dial({ id: 'ghome', cx: 152, cy: 102, r: 100, scale: G.setsScale(all), size: 40, unit: `serie su ${all}` })}</svg>`;
+}
+function moveHomeDial() {
+  const el = document.querySelector('[data-home]');
+  if (!el) return;
+  const [n, all] = el.dataset.home.split('/').map(Number);
+  G.setDial('ghome', n, all, String(n), 152, 102);
+}
+// Avanzamento: una tacca per serie, un gruppo per esercizio
+function strip(groups) {
+  let x = 0, r = '';
+  groups.forEach(([all, ok]) => {
+    for (let k = 0; k < all; k++) { r += `<rect class="${k < ok ? 'on' : ''}" x="${x}" width="8" height="16" rx="2"/>`; x += 11; }
+    x += 7;
+  });
+  return `<svg class="strip" viewBox="0 0 ${Math.max(1, x - 10)} 16" aria-hidden="true">${r}</svg>`;
+}
+function weekStrip(today) {
+  const days = Array.from({ length: 7 }, (_, k) => L.addDays(today, k - 6));
+  return `<h2>Ultimi 7 giorni</h2><ol class="week">${days.map((d) => {
+    const names = [...new Set(S.sessions.filter((s) => L.dayKey(s.startedAt) === d && L.countDone(s)).map((s) => ({ upper: 'Upper', lower: 'Lower' }[s.type] || 'Altro')))];
+    const t = L.dayToMs(d);
+    return `<li class="${names.length ? 'did' : ''} ${d === today ? 'today' : ''}"><small>${dateIt(t, { weekday: 'short' })}</small><b>${dateIt(t, { day: 'numeric' })}</b><small>${names.join(' ') || '<i aria-label="nessuna seduta"></i>'}</small></li>`;
+  }).join('')}</ol>`;
 }
 function volumeCard(today) {
   const a = L.volume(S.sessions, L.addDays(today, -6), today), b = L.volume(S.sessions, L.addDays(today, -13), today);
   const p = L.planVolume(activePlan(), S.exercises, week());
   const rows = MUSCLES.filter((m) => p[m] || b[m]);
-  return `<h2>Serie per muscolo</h2><div class="card"><table class="nums"><thead><tr><th>Muscolo</th><th>7 giorni</th><th>14 giorni</th><th>Scheda</th></tr></thead><tbody>${
-    rows.map((m) => `<tr><td>${m}</td><td><b>${a[m] || 0}</b></td><td>${b[m] || 0}</td><td>${p[m] || 0}</td></tr>`).join('')
-  }</tbody></table><p class="soft">«Scheda» sono le serie previste facendo una volta tutte le sedute.</p></div>`;
+  return `<h2>Serie per muscolo</h2><div class="card"><table class="nums"><thead><tr><th>Muscolo</th><th>7 giorni</th><th>14 giorni</th></tr></thead><tbody>${
+    rows.map((m) => `<tr><td>${m}<svg class="meter" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="6"/><rect class="on" width="${p[m] ? Math.min(100, Math.round(((a[m] || 0) / p[m]) * 100)) : a[m] ? 100 : 0}" height="6"/></svg></td><td><b>${a[m] || 0}</b> / ${p[m] || 0}</td><td>${b[m] || 0}</td></tr>`).join('')
+  }</tbody></table><p class="soft">Il secondo numero sono le serie previste facendo una volta tutte le sedute.</p></div>`;
 }
 const blockText = () => (S.block.start
   ? `Blocco ${S.block.n}, settimana ${week()} di ${S.block.weeks}` : `Il blocco ${S.block.n} inizia con la prossima seduta`);
@@ -319,41 +353,132 @@ function tipHtml(s, it, b, i) {
   }
 }
 
-// Valori di una serie; con i lati separati, una riga per lato
-function cell(uni, get) {
-  if (!uni) { const e = get(null); return e ? `${entryText(e)}${e.rir === null ? '' : `<small>margine ${rirOf(e)}</small>`}` : ''; }
-  const l = get('L'), r = get('R');
-  if (!l && !r) return '';
-  return `<em>S</em> ${entryText(l)}<br><em>D</em> ${entryText(r)}${[l, r].some((e) => e && e.rir !== null) ? `<small>margine ${rirOf(l)} / ${rirOf(r)}</small>` : ''}`;
+const slotOf = (s, it) => S.plan.find((w) => w.id === s.workoutId)?.blocks.flatMap((b) => b.items).find((x) => x.slotId === it.slotId);
+function lowerTip(s, it, b, i) {
+  if (s.endedAt !== null || slotOf(s, it)?.exId !== it.exId || !L.canLower(S.sessions, it, s, rules())) return '';
+  const r = `${L.LOWER.min}–${L.LOWER.max}`;
+  return `<div class="tip"><span>Fastidio basso nelle ultime ${L.LOWER.times} volte: se vuoi, passa a ${r}.</span><button data-act="lower" data-b="${b}" data-i="${i}">Passa a ${r}</button></div>`;
+}
+
+// Avvicinamento: i kg seguono quelli che stai per usare nella prima serie
+function rampBase(s, it, p) {
+  if (S.sel && S.draft && S.sel.b === p.b && S.sel.i === p.i && S.sel.s === 0) return num(S.draft.kg);
+  return L.prefill(S.sessions, s, { ...p, s: 0, side: it.uni ? 'L' : null }).kg;
+}
+const rampText = (kg, r, it) => { const k = L.rampKg(kg, r.pct, it.step); return k === null ? `${r.pct * 100}%` : kgText(k); };
+function rampHtml(s, it, b, i, list) {
+  if (s.endedAt !== null || !list.includes(it) || L.setsDone(it) || it.stopped) return '';
+  const base = rampBase(s, it, { b, i });
+  return `<div class="ramp"><p>Avvicinamento</p>${L.RAMP.map((r, k) => `<button data-act="ramp" data-b="${b}" data-i="${i}" data-n="${k}" aria-pressed="${!!it.ramp?.[k]}">
+    <span><b data-ramp="${k}">${rampText(base, r, it)}</b><small>${r.pct * 100}% · ${r.reps} rip.${it.uni ? ' per lato' : ''}</small></span>${it.ramp?.[k] ? CHECK : ''}</button>`).join('')}</div>`;
+}
+function refreshRamp() {
+  if (S.sel?.s !== 0) return;
+  const it = itemAt(current(), S.sel);
+  document.querySelectorAll(`[data-act="ramp"][data-b="${S.sel.b}"][data-i="${S.sel.i}"] [data-ramp]`).forEach((x) => { x.textContent = rampText(num(S.draft.kg), L.RAMP[x.dataset.ramp], it); });
+}
+
+// Oggi e l'ultima volta, serie per serie
+function compareHtml(s, it, b, i, prev, edit) {
+  const sides = it.uni ? ['L', 'R'] : [null], idx = it.log.map((_, si) => si);
+  const now = idx.map((si) => sides.map((d) => L.getEntry(it, si, d))), was = idx.map((si) => sides.map((d) => L.lastEntry(prev, si, d)));
+  const kgOf = (list) => [...new Set(list.flat().filter(Boolean).map((e) => e.kg))];
+  const kn = kgOf(now), kw = kgOf(was), load = UNITS[it.unit].load || [...kn, ...kw].some((k) => k !== null);
+  const plan = kn.length || edit ? null : L.prefill(S.sessions, s, { b, i, s: 0, side: sides[0] }).kg;
+  const kgCell = (k) => (!load ? '' : `<td class="kg">${k.length > 1 ? '' : k.length && k[0] !== null ? fmt(k[0]) : '–'}</td>`);
+  const reps = (es, mixed) => (!es.some(Boolean) ? '' : es.map((e, k) => `<span>${it.uni ? `<em>${k ? 'D' : 'S'}</em>` : ''}${e ? e.reps : '–'}${mixed && e && e.kg !== null ? `<small>${fmt(e.kg)}</small>` : ''}</span>`).join(''));
+  const up = (es, ws) => es.every((e, k) => e && ws[k] && ((e.kg || 0) > (ws[k].kg || 0) || ((e.kg || 0) === (ws[k].kg || 0) && e.reps >= ws[k].reps)))
+    && es.some((e, k) => e.reps !== ws[k].reps || (e.kg || 0) !== (ws[k].kg || 0));
+  const cells = idx.map((si) => {
+    const on = S.sel && S.sel.b === b && S.sel.i === i && S.sel.s === si, full = L.isFull(it, it.log[si]), better = up(now[si], was[si]);
+    const say = now[si].some(Boolean) ? `: ${now[si].map(entryText).join(', ')}${better ? ', meglio dell\'ultima volta' : ''}` : ': da fare';
+    return `<td><button class="cell ${full ? 'did' : ''}" data-act="set" data-b="${b}" data-i="${i}" data-s="${si}" aria-pressed="${!!on}" aria-label="Serie ${si + 1}${say}">${reps(now[si], kn.length > 1)}${better ? '<i>↑</i>' : ''}</button></td>`;
+  }).join('');
+  return `<div class="cmp-box"><table class="cmp ${it.log.length > 4 ? 'many' : ''}"><thead><tr><td></td>${load ? '<th>kg</th>' : ''}${idx.map((si) => `<th>${si + 1}</th>`).join('')}</tr></thead>
+    <tbody><tr><th>${edit ? 'Fatto' : 'Oggi'}</th>${kn.length || plan === null ? kgCell(kn) : `<td class="kg">${fmt(plan)}</td>`}${cells}</tr>
+    <tr class="was"><th>Ultima volta${prev[0] ? `<small>${ago(prev[0].session.startedAt)}</small>` : ''}</th>${kgCell(kw)}${was.map((w) => `<td>${reps(w, kw.length > 1) || '–'}</td>`).join('')}</tr></tbody></table></div>`;
+}
+
+/* ---------- Quadranti della seduta ---------- */
+
+// Nel recupero il quadrante conta il tempo; finito quello, tornano kg e ripetizioni
+function drawGauges() {
+  const box = $('gauges'), s = current();
+  if (!box || !s || !S.sel) return;
+  const t = s.endedAt === null && S.timer && L.remaining(S.timer) > 0 ? S.timer : null, W = [152, 102, 100];
+  if (t) {
+    const red = Math.min(30, Math.round(t.total / 5)), key = `t${t.total}`;
+    if (box.dataset.key !== key) {
+      box.dataset.key = key;
+      box.innerHTML = `<svg class="gauges" viewBox="0 0 304 206" aria-hidden="true">${G.dial({ id: 'gt', cx: W[0], cy: W[1], r: W[2], scale: G.timeScale(t.total), red, size: 40,
+        label: (v) => (t.total <= 60 || v < 60 ? v : v % 60 ? L.clock(v) : v / 60), unit: t.side ? 'cambio lato' : 'recupero' })}</svg>`;
+    }
+    moveTimeDial();
+    return;
+  }
+  const it = itemAt(s, S.sel), prev = L.previous(S.sessions, it, s), last = L.lastEntry(prev, S.sel.s, S.sel.side);
+  const kg = num(S.draft.kg), reps = num(S.draft.reps) || 0, load = UNITS[it.unit].load || kg !== null;
+  // Mentre trascini la scala resta ferma; si adatta quando lasci
+  if (!box.classList.contains('hold')) box.scales = [G.kgScale(Math.max(kg || 0, last?.kg || 0, 8)), G.repsScale(Math.max(reps, last?.reps || 0, it.max + 2))];
+  const [ks, rs] = box.scales;
+  if (!box.dataset.drag) {
+    box.dataset.drag = '1';
+    G.dragDials(box, {
+      get: (f) => ({ v: num(S.draft[f]) || 0, step: f === 'kg' ? itemAt(current(), S.sel).step : 1 }),
+      set(f, v) {
+        S.draft[f] = fmt(v);
+        if ($(f)) $(f).value = S.draft[f];
+        refreshRamp();
+        drawGauges();
+      },
+      end() {
+        S.dragged = true; // il clic che segue non è un tocco
+        setTimeout(() => { S.dragged = false; }, 60);
+        if (S.closed) { S.closed = false; renderDock(); } else drawGauges();
+      },
+    });
+  }
+  const main = [102, 102, 100], small = [238, 141, 62], r = load ? small : W;
+  const key = ['s', load, ks[0], rs[0], it.min, it.max, last?.kg, last?.reps].join();
+  if (box.dataset.key !== key) {
+    box.dataset.key = key;
+    box.innerHTML = `<svg class="gauges" viewBox="0 0 304 206" role="img">${load ? G.dial({ id: 'gk', drag: 'kg', cx: main[0], cy: main[1], r: main[2], scale: ks, size: 34, ref: last?.kg, unit: it.unit === 'mano' ? 'kg per mano' : 'kg' }) : ''}${
+      load ? `<circle class="d-gap" cx="${small[0]}" cy="${small[1]}" r="67"/>` : ''}${G.dial({ id: 'gr', drag: 'reps', cx: r[0], cy: r[1], r: r[2], scale: rs, band: [it.min, it.max], size: load ? 28 : 40, ref: last?.reps, plain: load, unit: load ? 'rip.' : 'ripetizioni' })}</svg>`;
+  }
+  box.firstElementChild.setAttribute('aria-label', `${load ? `${kg === null ? 'kg da inserire' : kgText(kg)}, ` : ''}${plural(reps, 'ripetizione', 'ripetizioni')}${last ? `. L'ultima volta ${entryText(last)}` : ''}`);
+  if (load) G.setDial('gk', kg || 0, ks[0], kg === null ? '–' : fmt(kg), main[0], main[1]);
+  G.setDial('gr', reps, rs[0], String(reps), r[0], r[1]);
+}
+function moveTimeDial() {
+  const t = S.timer, left = t && L.remaining(t);
+  if (t && left > 0) G.setDial('gt', Math.max(0, (t.end - Date.now()) / 1000), t.total, L.clock(left), 152, 102);
 }
 
 // Il video si apre fuori dall'app; seduta e timer restano salvati
 const videoLink = (e, cls = '', text = 'Video') => (videoOf(e) ? `<a class="${cls}" data-video href="${esc(videoOf(e))}" target="_blank" rel="noopener noreferrer">${text}</a>` : '');
 
 function viewSession(s) {
-  const edit = s.endedAt !== null, mon = rules().monitored;
+  const edit = s.endedAt !== null, mon = rules().monitored, ramps = edit ? [] : L.rampItems(s);
   const blocks = s.blocks.map((b, bi) => `<section class="block">
     <header>${b.items.length > 1 ? 'In coppia · ' : ''}recupero ${restText(b.rest)}${b.items.length > 1 ? ' tra gli esercizi' : ''}</header>
     ${b.items.map((it, ii) => {
       const prev = L.previous(S.sessions, it, s), ref = `data-b="${bi}" data-i="${ii}"`;
-      const rows = it.log.map((l, si) => {
-        const was = cell(it.uni, (side) => L.lastEntry(prev, si, side)), on = S.sel && S.sel.b === bi && S.sel.i === ii && S.sel.s === si;
-        return `<button class="set" data-act="set" ${ref} data-s="${si}" aria-pressed="${!!on}"><span class="n">${si + 1}</span>
-          <span class="was">${was || '–'}</span><span class="now">${cell(it.uni, (side) => L.getEntry(it, si, side))}</span>${L.isFull(it, l) ? CHECK : ''}</button>`;
-      }).join('');
+      const on = S.sel?.b === bi && S.sel?.i === ii;
       const memo = [it.pain !== null ? `Fastidio ${it.pain}/10` : '', it.gave ? 'Ha ceduto / si stacca' : '', it.weak ? 'Meno forza' : '', it.note].filter(Boolean).join(' · ');
       const old = prev[0]?.item.note, ex = byId(it.exId), tech = ex?.note, tip = videoTip(ex);
-      return `<article class="ex"><div class="ex-top"><div class="ex-name"><h3>${esc(nameOf(it))}</h3>${videoLink(ex)}</div>
-        <p>${target(it, it.uni)}${it.unit !== 'kg' ? ` · ${UNITS[it.unit].label}` : ''} · margine ${L.rirLabel(it.rir)}</p>${tech ? `<p>${esc(tech)}</p>` : ''}${tip ? `<p>Video: ${esc(tip)}.</p>` : ''}</div>
-        ${tipHtml(s, it, bi, ii)}
-        <div class="cols"><span></span><span>Ultima${prev[0] ? `, ${ago(prev[0].session.startedAt)}` : ''}</span><span>${edit ? 'Fatto' : 'Oggi'}</span><span></span></div>${rows}
+      const pause = it.uni ? pauseOf(ex) : 0, state = on ? 'now-on' : L.isComplete(it) || it.stopped ? 'over' : '';
+      return `<article class="ex ${state}"><div class="ex-top"><div class="ex-name"><h3>${esc(nameOf(it))}</h3>${videoLink(ex)}</div>
+        <p>${target(it, it.uni)}${it.unit !== 'kg' ? ` · ${UNITS[it.unit].label}` : ''} · margine ${L.rirLabel(it.rir)}${pause ? ` · ${restText(pause)} tra i lati` : ''}</p></div>
+        ${tipHtml(s, it, bi, ii)}${lowerTip(s, it, bi, ii)}${rampHtml(s, it, bi, ii, ramps)}
+        ${on ? '<div id="gauges"></div>' : ''}${compareHtml(s, it, bi, ii, prev, edit)}
+        ${tech ? `<p class="memo">${esc(tech)}</p>` : ''}${tip ? `<p class="memo">Video: ${esc(tip)}.</p>` : ''}
         ${memo ? `<p class="memo">${esc(memo)}</p>` : ''}${old && !edit ? `<p class="memo">Nota precedente: ${esc(old)}</p>` : ''}
         <div class="ex-foot"><button data-act="pain" ${ref} class="${it.pain > S.settings.painLimit || it.gave || it.weak ? 'hurt' : ''}">${mon.has(it.exId) && it.pain === null && L.setsDone(it) ? 'Segna fastidio' : 'Fastidio e nota'}</button>
         ${edit ? '' : it.stopped && !L.isComplete(it) ? `<button data-act="resume" ${ref}>Riprendi esercizio</button>` : `<button data-act="swap" ${ref}>Sostituisci</button>`}
         <button data-act="addset" ${ref}>+ serie</button></div></article>`;
     }).join('')}</section>`).join('');
   const a = s.after;
-  return `<div class="head"><button class="back" data-act="closesession">‹ ${edit ? 'Storico' : 'Sedute'}</button>
+  return `<div class="head stick"><button class="back" data-act="closesession">‹ ${edit ? 'Storico' : 'Sedute'}</button>${strip(doneSets(s))}
       ${edit ? '' : '<button class="btn" data-act="finish">Termina</button>'}</div>
     <h1>${esc(s.name)}</h1><p class="lead">${edit
       ? `${dateIt(s.startedAt, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}. Tocca una serie per correggerla.`
@@ -369,20 +494,23 @@ function viewSession(s) {
 function renderDock() {
   const d = $('dock'), s = current();
   if (!s || (s.endedAt !== null && !S.sel)) { d.hidden = true; d.innerHTML = ''; return; }
-  d.hidden = false;
-  const t = s.endedAt === null ? S.timer : null;
+  const t = s.endedAt === null ? S.timer : null, closed = S.sel && S.closed;
+  d.hidden = !!closed && !t; // chiuso: resta solo il recupero, se sta scorrendo
   let h = '';
   if (t) {
     const left = L.remaining(t), over = left <= 0;
-    h += `<div class="timer ${over ? 'over' : ''}"><div class="t" id="time">${over ? '+' : ''}${L.clock(left)}<small>${over ? 'Recupero finito' : 'Recupero'}</small></div>
+    h += `<div class="timer ${over ? 'over' : 'run'}"><div class="t" id="time">${over ? '+' : ''}${L.clock(left)}<small>${t.side ? (over ? 'Tocca all\'altro lato' : 'Cambio lato') : over ? 'Recupero finito' : S.sel ? `Poi serie ${S.sel.s + 1} di ${itemAt(s, S.sel).log.length}` : 'Recupero'}</small></div>
       ${over ? '<span></span><span></span>' : '<button data-act="tadd" data-n="-15" aria-label="Togli 15 secondi">−15</button><button data-act="tadd" data-n="15" aria-label="Aggiungi 15 secondi">+15</button>'}
-      <button data-act="tstop">${over ? 'Chiudi' : 'Salta'}</button><div class="bar"><i id="bar"></i></div></div>`;
+      <button data-act="tstop">${over ? 'Chiudi' : 'Salta'}</button></div>`;
   }
-  if (S.sel) {
+  if (closed) { /* niente campi */ } else if (S.sel) {
     const p = S.sel, it = itemAt(s, p), done = L.getEntry(it, p.s, p.side), D = S.draft, extra = p.s >= it.sets;
+    const last = L.lastEntry(L.previous(S.sessions, it, s), p.s, p.side);
     const label = p.side === 'L' ? 'Sinistra fatta' : p.side === 'R' ? 'Destra fatta' : 'Serie fatta';
-    h += `<div class="dock-title"><b>${esc(nameOf(it))}</b><span>serie ${p.s + 1} di ${it.log.length} · ${it.min}–${it.max}</span></div>
-    ${it.uni ? `<div class="sides" role="group" aria-label="Lato">${[['L', 'Sinistra'], ['R', 'Destra']].map(([k, n]) =>
+    // Col timer bastano il quadrante e la tabella: niente scritte ripetute
+    if (!t) h += `<div class="dock-title"><b>${esc(nameOf(it))}</b><span>serie ${p.s + 1} di ${it.log.length} · ${it.min}–${it.max}</span></div>
+    ${last ? `<p class="dock-last">Ultima volta ${entryText(last)}${last.rir === null ? '' : `, margine ${rirOf(last)}`}</p>` : ''}`;
+    h += `${it.uni ? `<div class="sides" role="group" aria-label="Lato">${[['L', 'Sinistra'], ['R', 'Destra']].map(([k, n]) =>
       `<button data-act="side" data-side="${k}" aria-pressed="${p.side === k}">${n}${L.getEntry(it, p.s, k) ? ' ✓' : ''}</button>`).join('')}</div>` : ''}
     <div class="steppers">
       <div class="stepper"><button data-act="step" data-f="kg" data-n="-1" aria-label="Meno kg">−</button>
@@ -398,6 +526,7 @@ function renderDock() {
       : `<button class="btn main" data-act="saveset">${label}</button>`}`;
   } else h += '<button class="btn main" data-act="finish">Termina seduta</button>';
   d.innerHTML = h;
+  drawGauges();
   tick();
 }
 
@@ -592,6 +721,7 @@ function exerciseSheet(id) {
     <label class="check"><span><b>Un lato alla volta</b><small>Registra sinistra e destra separate.</small></span><input type="checkbox" id="f-uni" ${e.uni ? 'checked' : ''}></label>
     <label class="check"><span><b>Segui il fastidio</b><small>Chiede il fastidio a fine esercizio e il giorno dopo.</small></span><input type="checkbox" id="f-mon" ${e.monitored ? 'checked' : ''}></label>
     <div class="fields"><label class="wide">Nota tecnica<textarea class="f" id="f-note" maxlength="1000">${esc(e.note)}</textarea></label>
+      <label class="wide">Pausa tra i lati, in secondi (0 per nessuna)<input class="f" id="f-pause" inputmode="numeric" autocomplete="off" value="${e.pause ?? defaultPause(e.id)}"></label>
       <label class="wide">Video, link<input class="f" id="f-video" type="url" inputmode="url" autocomplete="off" autocapitalize="off" maxlength="500" placeholder="https://" value="${esc(videoOf(e))}"></label></div>
     ${videoTip(e) ? `<p class="soft">Video: ${esc(videoTip(e))}.</p>` : ''}${id ? `<div class="stack">${videoLink(e, 'btn', 'Guarda il video')}</div>` : ''}
     <details><summary>Alternative (${e.alts.length})</summary>${MUSCLES.map((m) => { const l = others.filter((x) => x.muscle === m); return l.length ? `<h3>${m}</h3>${l.map(pick).join('')}` : ''; }).join('')}</details>
@@ -733,7 +863,7 @@ const actions = {
   set(d) {
     const p = pos(d), s = current(), it = itemAt(s, p), was = S.sel;
     if (it.uni) p.side = !L.getEntry(it, p.s, 'L') || L.getEntry(it, p.s, 'R') ? 'L' : 'R';
-    if (was && was.b === p.b && was.i === p.i && was.s === p.s) { if (s.endedAt !== null) select(null); } else select(p);
+    if (was && was.b === p.b && was.i === p.i && was.s === p.s) { if (s.endedAt !== null) select(null); else S.closed = false; } else select(p);
     render();
     showSelected();
   },
@@ -742,6 +872,16 @@ const actions = {
     const it = itemAt(current(), S.sel), step = d.f === 'kg' ? it.step : 1;
     S.draft[d.f] = fmt(Math.max(0, L.round((num(S.draft[d.f]) ?? 0) + step * d.n)));
     $(d.f).value = S.draft[d.f];
+    refreshRamp();
+    drawGauges();
+  },
+  ramp(d) {
+    const s = current(), it = itemAt(s, pos(d)), k = +d.n, on = !it.ramp?.[k];
+    it.ramp = L.RAMP.map((_, j) => (j === k ? on : !!it.ramp?.[j]));
+    saveSession(s);
+    unlockAudio();
+    if (on) setTimer({ end: Date.now() + L.RAMP[k].rest * 1000, total: L.RAMP[k].rest });
+    render();
   },
   rir: (d) => { S.draft.rir = S.draft.rir === +d.n ? null : +d.n; renderDock(); },
   async saveset() {
@@ -758,7 +898,10 @@ const actions = {
       const next = L.nextSet(s, at), rest = L.restAfter(s, at, next);
       select(next);
       // Con i lati separati il recupero parte quando la serie è finita da entrambe le parti
-      if (!old) setTimer(next && rest && L.isFull(it, it.log[at.s]) ? { end: Date.now() + rest * 1000, total: rest } : null);
+      // A metà parte solo la pausa breve per cambiare lato
+      const full = L.isFull(it, it.log[at.s]), swap = !full && next && next.b === at.b && next.i === at.i && next.s === at.s;
+      const wait = full ? next && rest : swap && pauseOf(byId(it.exId));
+      if (!old) setTimer(wait ? { end: Date.now() + wait * 1000, total: wait, ...(swap && { side: true }) } : null);
     } else select(null);
     render();
     showSelected();
@@ -790,6 +933,16 @@ const actions = {
     saveSession(s);
     if (S.sel && itemAt(s, S.sel) === it && !L.getEntry(it, S.sel.s, S.sel.side)) select(S.sel);
     render();
+  },
+  lower(d) {
+    const s = current(), it = itemAt(s, pos(d)), range = { min: L.LOWER.min, max: L.LOWER.max };
+    Object.assign(it, range);
+    Object.assign(slotOf(s, it), range);
+    saveSession(s);
+    saveKv('plan');
+    if (S.sel && itemAt(s, S.sel) === it && !L.getEntry(it, S.sel.s, S.sel.side)) select(S.sel);
+    render();
+    toast(`Scheda aggiornata: ${range.min}–${range.max}`);
   },
   pain: (d) => painSheet(+d.b, +d.i),
   setpain(d) {
@@ -940,12 +1093,15 @@ const actions = {
     if (S.exercises.some((e) => e.id !== d.id && norm(e.name) === norm(name))) { toast('Esiste già un esercizio con questo nome.'); return; }
     if (!(step >= 0.1 && step <= 100)) { toast('Controlla lo scatto minimo.'); return; }
     const video = $('f-video').value.trim();
+    const pause = num($('f-pause').value);
+    if (!Number.isInteger(pause) || pause > 600) { toast('Controlla la pausa tra i lati.'); return; }
     if (video && !isVideoUrl(video)) { toast('Il link del video deve iniziare con https://'); return; }
     const e = {
       id: d.id || L.uid(), name, step, muscle: $('f-muscle').value, unit: $('f-unit').value, uni: $('f-uni').checked, monitored: $('f-mon').checked, note: $('f-note').value.trim(),
       alts: [...document.querySelectorAll('[data-alt]:checked')].map((x) => x.dataset.alt), archived: byId(d.id)?.archived || false,
     };
     if (video !== defaultVideo(e.id)) e.video = video;
+    if (pause !== defaultPause(e.id)) e.pause = pause;
     if (d.id) S.exercises[S.exercises.findIndex((x) => x.id === d.id)] = e; else S.exercises.push(e);
     closeSheet();
     if (await saveKv('exercises')) toast('Esercizio salvato');
@@ -1021,10 +1177,26 @@ async function removeSession(s) {
   await save(db.del('sessions', s.id));
 }
 
+document.addEventListener('input', (e) => { if (e.target.id === 'kg' || e.target.id === 'reps') queueMicrotask(() => { refreshRamp(); drawGauges(); }); });
 document.addEventListener('click', (e) => {
   if (e.target.closest('a[data-video]') && !navigator.onLine) { e.preventDefault(); toast('Per il video serve la rete.'); return; }
   const el = e.target.closest('[data-act]');
   if (el && !el.disabled) actions[el.dataset.act](el.dataset);
+});
+
+// Toccando fuori, il pannello di inserimento si chiude; una serie o i quadranti lo riaprono.
+// Il gestore sta su #view e non su document: su iPhone il tocco su un testo non arriva fino a document.
+let typing = false;
+document.addEventListener('pointerdown', () => { typing = document.activeElement?.closest?.('#dock input') != null; }, true);
+$('view').addEventListener('click', (e) => {
+  const s = current();
+  if (S.dragged) { S.dragged = false; return; }
+  if (!s || !S.sel || e.target.closest('button, a, input, select, textarea, label, summary')) return;
+  if (typing) { document.activeElement?.blur?.(); return; } // il primo tocco chiude solo la tastiera
+  if (s.endedAt !== null) { select(null); render(); return; }
+  if (S.closed && !e.target.closest('#gauges')) return;
+  S.closed = !S.closed;
+  renderDock();
 });
 
 let noteT;
@@ -1078,7 +1250,7 @@ addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout((
 
 function themeColor() {
   const c = getComputedStyle(document.documentElement).getPropertyValue('--ground').trim();
-  document.querySelectorAll('meta[name="theme-color"]').forEach((m, i) => { m.content = S.settings.theme === 'auto' ? ['#eceef1', '#0c0e11'][i] : c; });
+  document.querySelectorAll('meta[name="theme-color"]').forEach((m, i) => { m.content = S.settings.theme === 'auto' ? ['#e3e7eb', '#0b0d10'][i] : c; });
 }
 const quiet = () => !current() && !S.page && !sheetEl.open; // si può ridisegnare senza disturbare
 
@@ -1111,6 +1283,8 @@ async function loadState() {
     settings: { ...structuredClone(L.DEFAULT_SETTINGS), ...d.settings }, sessions: d.sessions, body: d.body, timer: d.timer || null, ask: d.ask || null,
     block: d.block || { ...L.DEFAULT_BLOCK }, sid: null, sel: null,
   });
+  // Il cruscotto nasce scuro: una volta sola, poi vale quello che scegli in Aspetto
+  if (d.settings && !d.settings.look) { S.settings.theme = 'dark'; await db.setKv({ settings: S.settings }); }
   if (d.plan) { S.plan = d.plan; S.exercises = d.exercises; } else { // primo avvio
     S.plan = defaultPlan();
     S.exercises = defaultExercises();

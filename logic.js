@@ -42,7 +42,7 @@ export const weekStart = (key) => addDays(key, -((new Date(dayToMs(key)).getDay(
 const dIt = (key) => key.split('-').reverse().join('/');
 
 export const DEFAULT_SETTINGS = {
-  theme: 'auto', sound: true, loud: false, wake: true, lastBackup: null, painLimit: 2,
+  theme: 'dark', look: 1, sound: true, loud: false, wake: true, lastBackup: null, painLimit: 2,
   goals: { kgBody: null, waist: null, kcal: null, protein: null, carbs: null, fat: null },
 };
 export const DEFAULT_BLOCK = { n: 1, start: null, weeks: 10 };
@@ -132,6 +132,20 @@ export function restAfter(session, at, next) {
   const b = session.blocks[at.b];
   return b.rest && b.items.length > 1 && next && next.b === at.b && next.i === at.i ? Math.max(b.rest, 90) : b.rest;
 }
+// Avvicinamento: due serie leggere sul primo esercizio con carico di petto, schiena e gambe. Fuori dal volume.
+export const RAMP = [{ pct: 0.5, reps: '8', rest: 60 }, { pct: 0.9, reps: '2–3', rest: 90 }];
+const BIG = { Petto: 'petto', Schiena: 'schiena', Quadricipiti: 'gambe', Femorali: 'gambe', Glutei: 'gambe' };
+export function rampItems(session) {
+  const seen = new Set();
+  return itemsOf(session).filter((it) => {
+    const g = BIG[it.muscle];
+    if (!g || seen.has(g) || !UNITS[it.unit].load) return false;
+    seen.add(g);
+    return true;
+  });
+}
+export const rampKg = (kg, pct, step) => (kg ? round(Math.max(1, Math.round(round((kg * pct) / step, 6))) * step) : null);
+
 export function nextSet(session, from = null) {
   const l = order(session), k = from ? l.findIndex((p) => samePos(p, from)) : -1;
   return [...l.slice(k + 1), ...l.slice(0, k + 1)].find((p) => {
@@ -221,6 +235,18 @@ export function advice(sessions, item, ref, o) {
   if (maxPain(pick(p.session)) === null) return { type: 'nopain', sid: p.session.id };
   if (p.session.after.feel === null) return { type: 'noafter', sid: p.session.id };
   return up;
+}
+
+// Esercizio seguito a 10-15 e tutto bene nelle ultime 3 volte: si può proporre 8-12.
+// Come per gli aumenti, una risposta mancante non vale come positiva.
+export const LOWER = { min: 8, max: 12, times: 3 };
+export function canLower(sessions, item, ref, o) {
+  if (!o.monitored.has(item.exId) || item.min < 10 || item.max <= LOWER.max) return false;
+  const pick = (s) => itemsOf(s).filter((i) => i.exId === item.exId);
+  if (alarm(pick(ref), o.limit)) return false;
+  const last = previous(sessions, item, ref).slice(0, LOWER.times);
+  return last.length === LOWER.times && last.every(({ session: s }) => maxPain(pick(s)) !== null && !alarm(pick(s), o.limit)
+    && s.after.feel !== null && s.after.feel !== 'peggio' && s.after.night === false);
 }
 
 // Esito a esercizio finito, per la volta dopo
@@ -526,6 +552,7 @@ const normExercise = (e) => {
     step: val(e.step, 'scatto', 0.1, 100), uni: !!e.uni, monitored: !!e.monitored, note: str(e.note ?? '', 'nota', 2000),
     alts: list(e.alts, 'alternative', 100).map((a) => id(a, 'alternative')), archived: !!e.archived,
     ...(typeof e.video === 'string' && { video: videoUrl(e.video) }),
+    ...(e.pause !== undefined && { pause: int(e.pause, 'pausa tra i lati', 0, 600) }),
   };
 };
 const normBlocks = (blocks, fn) => list(blocks, 'blocchi', 60).map((b) => {
@@ -575,6 +602,7 @@ const normSession = (s) => {
         unit: one(i.unit, unitIds, 'tipo di carico'), step: val(i.step, 'scatto', 0.1, 100), uni, ...range(i),
         rir: list(i.rir, 'margine', 2).map((n) => int(n, 'margine', 0, 10)), occ: int(i.occ, 'esercizio', 1, 50), applied: val(i.applied, 'kg', 0, 1000, true),
         pain: int(i.pain, 'fastidio', 0, 10, true), gave: !!i.gave, weak: !!i.weak, stopped: !!i.stopped, note: str(i.note ?? '', 'nota', 5000),
+        ...(i.ramp !== undefined && { ramp: list(i.ramp, 'avvicinamento', 2).map(Boolean) }),
         log: list(i.log, 'serie', 50).map((l) => {
           if (!uni || !l) return normEntry(l);
           const r = { L: normEntry(l.L), R: normEntry(l.R) };
@@ -602,7 +630,7 @@ export function parseBackup(text) {
     plan: normPlan(d.plan, new Set(exercises.map((e) => e.id))),
     block: { n: int(b.n, 'blocco', 1, 1000), start: b.start, weeks: int(b.weeks, 'durata blocco', 1, 52) },
     settings: {
-      theme: one(g.theme, ['auto', 'light', 'dark'], 'tema'), sound: !!g.sound, loud: !!g.loud, wake: !!g.wake,
+      theme: one(g.theme, ['auto', 'light', 'dark'], 'tema'), look: 1, sound: !!g.sound, loud: !!g.loud, wake: !!g.wake,
       lastBackup: val(g.lastBackup, 'data backup', 0, TIME_MAX, true), painLimit: int(g.painLimit, 'soglia', 0, 9), goals: normFields(g.goals),
     },
     sessions: unique(list(d.sessions, 'sedute').map(normSession), 'id', 'sedute duplicate'),
