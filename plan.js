@@ -213,3 +213,15 @@ export function restProposal(plan, exercises) {
       ? [{ id: w.id, b: i, exId: e.id, save: (b.rest - 60) * b.items[0].sets * (e.pause === undefined ? 2 : 1) }] : [];
   }));
 }
+
+// Una serie in più ai muscoli che, con 4 sedute in CYCLE giorni, ne farebbero poche. Dall'ultimo esercizio della scheda.
+export const CYCLE = 9;
+const WANT = { Femorali: 7, Polpacci: 7, 'Deltoidi laterali': 8 };
+export function setsProposal(plan, exercises) {
+  const byId = new Map(exercises.map((e) => [e.id, e]));
+  const slots = plan.filter((w) => !w.archived).flatMap((w) => w.blocks.flatMap((b) => b.items)).reverse();
+  return Object.entries(WANT).flatMap(([m, want]) => {
+    const l = slots.filter((s) => byId.get(s.exId)?.muscle === m), n = want - l.reduce((t, s) => t + s.sets, 0);
+    return l.length && n > 0 ? l.filter((s) => s.sets < 4).slice(0, n).map((s) => ({ slotId: s.slotId, exId: s.exId })) : [];
+  });
+}

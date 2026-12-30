@@ -1,5 +1,5 @@
 import * as L from './logic.js';
-import { MUSCLES, ORDERS, sortMuscles, UNITS, POOL, matches, defaultExercises, defaultPlan, defaultVideo, videoOf, videoTip, isVideoUrl, pauseOf, newStep, absProposal, restProposal, BARS, SIZES, barOf, defaultBar } from './plan.js';
+import { MUSCLES, ORDERS, sortMuscles, UNITS, POOL, matches, defaultExercises, defaultPlan, defaultVideo, videoOf, videoTip, isVideoUrl, pauseOf, newStep, absProposal, restProposal, setsProposal, CYCLE, BARS, SIZES, barOf, defaultBar } from './plan.js';
 import * as db from './db.js';
 import { lineChart } from './chart.js';
 import * as V from './level.js';
@@ -341,7 +341,7 @@ function viewHome() {
     ${L.tennisMatters(activePlan(), S.sessions, today) ? `<div class="card asks">${yn('tennis', 'Domani giochi a tennis?')}</div>` : ''}`}
     ${others.length ? `<h2>${rec?.workout ? 'Oppure scegli tu' : 'Tutte le sedute'}</h2><div class="list">${others.map((w) =>
       `<button class="row" data-act="start" data-id="${esc(w.id)}"><span><b>${esc(w.name)}</b><small>${sub(w)}</small></span><span class="end">›</span></button>`).join('')}</div>` : ''}
-    ${act ? '' : absNote() || restNote()}${weekStrip(today)}${backupNote(done)}`;
+    ${act ? '' : absNote() || restNote() || moreNote()}${weekStrip(today)}${backupNote(done)}`;
 }
 const doneSets = (s) => L.itemsOf(s).map((i) => [i.log.length, L.setsDone(i)]);
 // Storico a gradini del primo esercizio che ne ha uno
@@ -378,10 +378,10 @@ function weekStrip(today) {
   }).join('')}</ol>`;
 }
 function volumeCard(today) {
-  const a = L.volume(S.sessions, L.addDays(today, -6), today), b = L.volume(S.sessions, L.addDays(today, -13), today);
+  const a = L.volume(S.sessions, L.addDays(today, 1 - CYCLE), today), b = L.volume(S.sessions, L.addDays(today, -13), today);
   const p = L.planVolume(activePlan(), S.exercises, week());
   const rows = MUSCLES.filter((m) => p[m] || b[m]);
-  return `<h2>Serie per muscolo</h2><div class="card"><table class="nums"><thead><tr><th>Muscolo</th><th>7 giorni</th><th>14 giorni</th></tr></thead><tbody>${
+  return `<h2>Serie per muscolo</h2><div class="card"><table class="nums"><thead><tr><th>Muscolo</th><th>${CYCLE} giorni</th><th>14 giorni</th></tr></thead><tbody>${
     rows.map((m) => `<tr><td>${m}<svg class="meter" viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect width="100" height="6"/><rect class="on" width="${p[m] ? Math.min(100, Math.round(((a[m] || 0) / p[m]) * 100)) : a[m] ? 100 : 0}" height="6"/></svg></td><td><b>${a[m] || 0}</b> / ${p[m] || 0}</td><td>${b[m] || 0}</td></tr>`).join('')
   }</tbody></table><p class="soft">Il secondo numero sono le serie previste facendo una volta tutte le sedute.</p></div>`;
 }
@@ -407,6 +407,21 @@ function restNote() {
   return l.length ? `<h2>Recuperi più corti</h2><div class="card asks"><p>Con la pausa per cambiare lato, ogni braccio o gamba riposa già a lungo. A serie finita bastano 60 secondi: fino a ${plural(Math.max(1, Math.round(Math.max(...Object.values(by)) / 60)), 'minuto', 'minuti')} in meno a seduta.</p>
     <p class="soft">${esc([...new Set(l.map((x) => nameOf(x)))].join(', '))}.</p>
     <div class="duo"><button class="btn" data-act="norests">Lascia così</button><button class="btn main" data-act="cutrests">Accorcia</button></div></div>` : '';
+}
+// Minuti a seduta, in media, con quelle serie
+const meanMin = (plan) => plan.reduce((t, w) => t + L.minutes(L.makeSession(w, S.exercises, 3), pauseId), 0) / plan.length;
+function addSets(plan) {
+  const ids = new Set(setsProposal(plan, S.exercises).map((x) => x.slotId));
+  plan.forEach((w) => w.blocks.forEach((b) => b.items.forEach((i) => { if (ids.has(i.slotId)) i.sets++; })));
+  return plan;
+}
+function moreNote() {
+  const l = S.settings.more ? setsProposal(S.plan, S.exercises) : [];
+  if (!l.length) return '';
+  const p = activePlan().filter((w) => w.blocks.length), min = Math.max(1, Math.round(meanMin(addSets(structuredClone(p))) - meanMin(p)));
+  return `<h2>Una serie in più?</h2><div class="card asks"><p>Con 4 sedute in ${CYCLE} giorni questi muscoli fanno poche serie: ${esc([...new Set(l.map((x) => exOf(x.exId).muscle.toLowerCase()))].join(', '))}.</p>
+    <p class="soft">Una serie in più a: ${esc([...new Set(l.map((x) => exOf(x.exId).name))].join('; '))}. In media ${plural(min, 'minuto', 'minuti')} in più a seduta.</p>
+    <div class="duo"><button class="btn" data-act="nomore">Lascia così</button><button class="btn main" data-act="addmore">Aggiungi</button></div></div>`;
 }
 function backupNote(done) {
   const b = S.settings.lastBackup;
@@ -1660,6 +1675,13 @@ const actions = {
     render();
   },
   norests() { S.settings.rests = false; saveKv('settings'); render(); },
+  async addmore() {
+    addSets(S.plan);
+    S.settings.more = false;
+    if (await saveKv('plan', 'settings')) toast('Serie aggiunte, dalla prossima seduta');
+    render();
+  },
+  nomore() { S.settings.more = false; saveKv('settings'); render(); },
   noabs() { S.settings.abs = false; saveKv('settings'); render(); },
   delslot(d) {
     const b = planNow().blocks;

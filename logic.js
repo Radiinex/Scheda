@@ -43,7 +43,7 @@ export const weekStart = (key) => addDays(key, -((new Date(dayToMs(key)).getDay(
 const dIt = (key) => key.split('-').reverse().join('/');
 
 export const DEFAULT_SETTINGS = {
-  theme: 'dark', look: 2, sound: true, loud: false, wake: true, lastBackup: null, painLimit: 2, abs: true, rests: true, order: 'size', // abs, rests: può proporre addominali e recuperi più corti; order: gruppi muscolari
+  theme: 'dark', look: 2, sound: true, loud: false, wake: true, lastBackup: null, painLimit: 2, abs: true, rests: true, more: true, order: 'size', // abs, rests, more: può proporre addominali, recuperi più corti e serie in più; order: gruppi muscolari
   gear: { big: 15, ez: 6.5, plates: { 20: 2, 15: 2, 10: 2, 5: 2 } }, // peso dei bilancieri e quanti dischi per misura
   goals: { kgBody: null, waist: null, kcal: null, protein: null, carbs: null, fat: null },
 };
@@ -435,12 +435,11 @@ export function recommend(plan, sessions, today, answers = {}) {
       ? rest('Ieri hai fatto Upper e domani giochi a tennis: meglio non fare Lower oggi.')
       : pick('lower', 'Ieri hai fatto Upper, quindi oggi Lower.');
   }
-  const from = addDays(today, -6);
-  const n = done.filter((s) => s.type === 'upper' && dayKey(s.startedAt) >= from && dayKey(s.startedAt) <= today).length;
-  const times = n === 1 ? 'un Upper' : `${n} Upper`;
-  if (n < 2) return pick('upper', `Vieni da almeno un giorno di pausa e negli ultimi 7 giorni hai fatto ${n ? times : 'zero Upper'}.`);
+  // Dopo una pausa si va avanti in ordine, senza guardare la settimana: 4 sedute possono stare in 9 giorni
+  const last = done.reduce((a, b) => (b.startedAt > a.startedAt ? b : a)).type;
+  if (last === 'lower') return pick('upper', 'L\'ultima seduta era Lower: oggi Upper.');
   if (answers.tennis) return pick('upper', 'Toccherebbe a Lower, ma domani giochi a tennis: oggi Upper.');
-  return pick('lower', `Negli ultimi 7 giorni hai già fatto ${times}: oggi Lower.`);
+  return pick('lower', 'L\'ultima seduta era Upper: oggi Lower.');
 }
 
 // La domanda sul tennis si fa solo nei giorni in cui la risposta cambia il consiglio
@@ -801,7 +800,7 @@ export function parseBackup(text) {
     block: { n: int(b.n, 'blocco', 1, 1000), start: b.start, weeks: int(b.weeks, 'durata blocco', 1, 52) },
     settings: {
       theme: one(g.theme, ['auto', 'light', 'dark'], 'tema'), look: g.look === 2 ? 2 : 1, sound: !!g.sound, loud: !!g.loud, wake: !!g.wake,
-      lastBackup: val(g.lastBackup, 'data backup', 0, TIME_MAX, true), painLimit: int(g.painLimit, 'soglia', 0, 9), abs: g.abs !== false, rests: g.rests !== false, gear: normGear(g.gear), order: ORDERS.some(([k]) => k === g.order) ? g.order : 'size', goals: normFields(g.goals),
+      lastBackup: val(g.lastBackup, 'data backup', 0, TIME_MAX, true), painLimit: int(g.painLimit, 'soglia', 0, 9), abs: g.abs !== false, rests: g.rests !== false, more: g.more !== false, gear: normGear(g.gear), order: ORDERS.some(([k]) => k === g.order) ? g.order : 'size', goals: normFields(g.goals),
     },
     sessions: unique(list(d.sessions, 'sedute').map(normSession), 'id', 'sedute duplicate'),
     body: unique(list(d.body, 'misure').map((x) => { need(isDay(obj(x, 'misure').date), 'data misure'); return { date: x.date, ...normFields(x) }; }), 'date', 'misure duplicate'),
