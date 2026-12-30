@@ -477,3 +477,18 @@ main.rest .stairs g:not(.now) rect { stroke: var(--ground); fill: var(--level); 
 #dock.calm .btn.ghost { margin-top: 0; background: color-mix(in srgb, var(--ground) 45%, transparent); }
 #dock .btn { font-weight: 700; }
 .timer .halt { border-radius: 18px; }
+
+/* Elenco esercizi: filtro, ordine, scorrimento per eliminare */
+dialog:focus { outline: 0; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.two .f { min-width: 0; margin: 0; text-overflow: ellipsis; }
+.stack + .two { margin-top: 16px; }
+.two + .soft { margin-top: 10px; }
+.group { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.group small { margin-left: 4px; color: var(--soft); font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.group button { min-height: 44px; margin: -10px 0; padding: 0 6px; color: var(--blue); font-size: 15px; font-weight: 600; }
+.swipe { position: relative; display: flex; align-items: center; justify-content: space-between; background: var(--red-bg); color: var(--red); }
+.swipe > i { position: absolute; left: 16px; font-style: normal; font-weight: 700; } .swipe > i + i { left: auto; right: 16px; }
+.swipe.go { background: var(--red); color: var(--ground); }
+.swipe > .row { position: relative; background: var(--surface); color: var(--ink); touch-action: pan-y; transition: transform .18s ease-out; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.swipe > .slide { transition: none; }

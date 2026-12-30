@@ -1,5 +1,5 @@
 import * as L from './logic.js';
-import { MUSCLES, UNITS, POOL, matches, defaultExercises, defaultPlan, defaultVideo, videoOf, videoTip, isVideoUrl, defaultPause, pauseOf, newStep } from './plan.js';
+import { MUSCLES, ORDERS, sortMuscles, UNITS, POOL, matches, defaultExercises, defaultPlan, defaultVideo, videoOf, videoTip, isVideoUrl, defaultPause, pauseOf, newStep, absProposal } from './plan.js';
 import * as db from './db.js';
 import { lineChart } from './chart.js';
 import * as V from './level.js';
@@ -16,6 +16,7 @@ const S = {
   tab: 'home', page: null, sid: null, bodyDate: null, sel: null, draft: null, day: L.dayKey(),
   prog: { sel: null, metric: 'kg', range: 90 }, med: 90, update: null, offline: null, afterSid: null,
   peek: false, // durante il recupero mostra la seduta invece del tempo
+  exm: '', // gruppo scelto nell'elenco esercizi
   pick: null, slot: null, // ricerca di un esercizio e posto della scheda in modifica
 };
 
@@ -94,7 +95,12 @@ let onClose = null; // cosa fare alla chiusura del foglio aperto
 function sheet(html, keep = false) {
   const y = sheetEl.scrollTop;
   sheetEl.innerHTML = html;
-  if (!sheetEl.open) sheetEl.showModal();
+  if (!sheetEl.open) {
+    sheetEl.inert = true; // altrimenti il fuoco va al primo campo e si apre la tastiera
+    sheetEl.showModal();
+    sheetEl.inert = false;
+    sheetEl.focus();
+  }
   sheetEl.scrollTop = keep ? y : 0;
   haltInSheet();
 }
@@ -315,7 +321,7 @@ function viewHome() {
       ${next ? `<p class="soft">Domani toccherebbe a ${esc(next.workout?.name || 'riposo')}.</p>` : ''}</div>`}
     ${others.length ? `<h2>${rec?.workout ? 'Oppure scegli tu' : 'Tutte le sedute'}</h2><div class="list">${others.map((w) =>
       `<button class="row" data-act="start" data-id="${esc(w.id)}"><span><b>${esc(w.name)}</b><small>${sub(w)}</small></span><span class="end">›</span></button>`).join('')}</div>` : ''}
-    ${weekStrip(today)}${backupNote(done)}`;
+    ${act ? '' : absNote()}${weekStrip(today)}${backupNote(done)}`;
 }
 const doneSets = (s) => L.itemsOf(s).map((i) => [i.log.length, L.setsDone(i)]);
 // Storico a gradini del primo esercizio che ne ha uno
@@ -370,6 +376,11 @@ const installNote = () => (isIos() && !standalone()
   ? '<p class="notice blue">Prima di registrare, installa l\'app: Condividi, poi «Aggiungi alla schermata Home». Usala sempre da lì: i dati scritti qui in Safari possono non comparire nell\'app installata.</p>' : '');
 const updateNote = () => (S.update
   ? '<div class="notice blue"><span>È pronta una nuova versione. I tuoi dati restano.</span><button class="btn" data-act="update">Aggiorna adesso</button></div>' : '');
+function absNote() {
+  const l = S.settings.abs ? absProposal(S.plan, S.exercises) : [];
+  return l.length ? `<h2>Mancano gli addominali</h2><div class="card asks">${l.map((x) => `<p><b>${esc(x.name)}</b>, alla fine: ${esc(exOf(x.exId).name)} ${target(x)}</p>`).join('')}
+    <div class="duo"><button class="btn" data-act="noabs">No, grazie</button><button class="btn main" data-act="addabs">Aggiungi</button></div></div>` : '';
+}
 function backupNote(done) {
   const b = S.settings.lastBackup;
   if (done.length < 3 || (b && Date.now() - b < 14 * DAY)) return '';
@@ -750,12 +761,23 @@ function viewOther() {
       <small>${o?.ready ? `Versione ${esc(o.version)}` : 'Apri l\'app con la rete attiva e attendi qualche secondo.'}</small></span></div></div>`;
 }
 
+const countBy = () => S.exercises.reduce((n, e) => { if (!e.archived) n[e.muscle] = (n[e.muscle] || 0) + 1; return n; }, {});
+const muscles = () => sortMuscles(S.settings.order, countBy());
+const orderSelect = () => `<select class="f" data-order aria-label="Ordine dei gruppi">${options(ORDERS, S.settings.order)}</select>`;
 function viewExercises() {
-  const row = (e) => `<button class="row" data-act="exercise" data-id="${esc(e.id)}"><span><b>${esc(e.name)}</b><small>${[
-    UNITS[e.unit].name, e.uni ? 'un lato alla volta' : '', e.monitored ? 'seguito per il fastidio' : ''].filter(Boolean).join(' · ')}</small></span><span class="end">›</span></button>`;
-  const old = S.exercises.filter((e) => e.archived);
+  const row = (e) => `<div class="swipe"><i aria-hidden="true">Elimina</i><i aria-hidden="true">Elimina</i><button class="row" data-act="exercise" data-id="${esc(e.id)}"><span><b>${esc(e.name)}</b><small>${[
+    UNITS[e.unit].name, e.uni ? 'un lato alla volta' : '', e.monitored ? 'seguito per il fastidio' : ''].filter(Boolean).join(' · ')}</small></span><span class="end">›</span></button></div>`;
+  const count = countBy(), less = S.settings.order === 'less', all = muscles();
+  const old = S.exercises.filter((e) => e.archived && (!S.exm || e.muscle === S.exm));
+  // Con «Meno esercizi» o un gruppo scelto si vedono anche i gruppi vuoti, con il tasto per riempirli
+  const group = (m) => {
+    const l = S.exercises.filter((e) => e.muscle === m && !e.archived), add = less || S.exm;
+    return l.length || S.exm || (less && m !== 'Altro') ? `<h2 class="group"><span>${m} <small>${l.length}</small></span>${add ? `<button data-act="find" data-m="add" data-muscle="${m}" aria-label="Aggiungi esercizi: ${m}">Aggiungi</button>` : ''}</h2>${l.length ? `<div class="list">${l.map(row).join('')}</div>` : ''}` : '';
+  };
   return `${back()}<h1>Esercizi</h1><div class="stack gap"><button class="btn main" data-act="find" data-m="add">Aggiungi dal catalogo</button><button class="btn" data-act="exercise">Crea un esercizio tuo</button></div>
-    ${MUSCLES.map((m) => { const l = S.exercises.filter((e) => e.muscle === m && !e.archived); return l.length ? `<h2>${m}</h2><div class="list">${l.map(row).join('')}</div>` : ''; }).join('')}
+    <div class="two"><select class="f" id="exm" aria-label="Muscolo">${options([['', 'Tutti i muscoli'], ...all.map((m) => [m, `${m} (${count[m] || 0})`])], S.exm)}</select>${orderSelect()}</div>
+    <p class="soft">Per eliminare un esercizio, scorrilo di lato.</p>
+    ${(S.exm ? [S.exm] : all).map(group).join('')}
     ${old.length ? `<h2>Archiviati</h2><div class="list">${old.map(row).join('')}</div>` : ''}`;
 }
 function exerciseSheet(id) {
@@ -770,7 +792,7 @@ function exerciseSheet(id) {
     <label class="check"><span><b>Un lato alla volta</b><small>Registra sinistra e destra separate.</small></span><input type="checkbox" id="f-uni" ${e.uni ? 'checked' : ''}></label>
     <label class="check"><span><b>Segui il fastidio</b><small>Chiede il fastidio a fine esercizio e il giorno dopo.</small></span><input type="checkbox" id="f-mon" ${e.monitored ? 'checked' : ''}></label>
     <div class="fields"><label class="wide">Nota tecnica<textarea class="f" id="f-note" maxlength="1000">${esc(e.note)}</textarea></label>
-      <label class="wide">Pausa tra i lati, in secondi (0 per nessuna)<input class="f" id="f-pause" inputmode="numeric" autocomplete="off" value="${e.pause ?? defaultPause(e.id)}"></label>
+      <label class="wide">Pausa tra i lati, in secondi (0 per nessuna)<input class="f" id="f-pause" inputmode="numeric" autocomplete="off" value="${e.pause ?? defaultPause(e)}"></label>
       <label class="wide">Video, link<input class="f" id="f-video" type="url" inputmode="url" autocomplete="off" autocapitalize="off" maxlength="500" placeholder="https://" value="${esc(videoOf(e))}"></label></div>
     ${videoTip(e) ? `<p class="soft">Video: ${esc(videoTip(e))}.</p>` : ''}${id ? `<div class="stack">${videoLink(e, 'btn', 'Guarda il video')}</div>` : ''}
     <details><summary>Alternative (${e.alts.length})</summary>${MUSCLES.map((m) => { const l = others.filter((x) => x.muscle === m); return l.length ? `<h3>${m}</h3>${l.map(pick).join('')}` : ''; }).join('')}</details>
@@ -787,14 +809,15 @@ function pickList() {
   const list = allExercises().filter((e) => e.id !== now && (P.mode !== 'add' || !byId(e.id) || e.archived) && (!P.m || e.muscle === P.m) && matches(e, P.q));
   const row = (e) => `<div class="pick"><button data-act="pick" data-ex="${esc(e.id)}"><b>${esc(e.name)}</b><small>${[
     UNITS[e.unit].name, e.uni ? 'un lato alla volta' : '', there.has(e.id) ? 'già in questa scheda' : ''].filter(Boolean).join(' · ')}</small></button>${videoLink(e)}</div>`;
-  return MUSCLES.map((m) => { const l = list.filter((e) => e.muscle === m).sort((a, b) => a.name.localeCompare(b.name, 'it')); return l.length ? `<h3>${m}</h3><div class="list">${l.map(row).join('')}</div>` : ''; }).join('')
+  return muscles().map((m) => { const l = list.filter((e) => e.muscle === m).sort((a, b) => a.name.localeCompare(b.name, 'it')); return l.length ? `<h3>${m}</h3><div class="list">${l.map(row).join('')}</div>` : ''; }).join('')
     || '<p class="empty">Nessun esercizio trovato. Prova con meno parole, oppure crealo tu.</p>';
 }
+const muscleOptions = () => options([['', 'Tutti i muscoli'], ...muscles().map((m) => [m, m])], S.pick.m);
 function pickSheet(p) {
   S.pick = { q: '', m: '', ...p };
   sheet(`<div class="pick-top"><div class="pick-title"><h2>Scegli l'esercizio</h2><button data-act="close">Annulla</button></div>
     <input class="f" id="pq" type="search" placeholder="Cerca per nome" aria-label="Cerca per nome" autocomplete="off" autocorrect="off" enterkeyhint="search">
-    <select class="f" id="pm" aria-label="Muscolo">${options([['', 'Tutti i muscoli'], ...MUSCLES.map((m) => [m, m])], '')}</select></div>
+    <div class="two"><select class="f" id="pm" aria-label="Muscolo">${muscleOptions()}</select>${orderSelect()}</div></div>
     <div id="plist">${pickList()}</div>${p.mode === 'swap' ? '' : '<div class="stack"><button class="btn" data-act="exercise">Crea un esercizio tuo</button></div>'}`);
 }
 
@@ -1192,14 +1215,14 @@ const actions = {
       alts: [...document.querySelectorAll('[data-alt]:checked')].map((x) => x.dataset.alt), archived: byId(d.id)?.archived || false,
     };
     if (video !== defaultVideo(e.id)) e.video = video;
-    if (pause !== defaultPause(e.id)) e.pause = pause;
+    if (pause !== defaultPause(e)) e.pause = pause;
     if (d.id) S.exercises[S.exercises.findIndex((x) => x.id === d.id)] = e; else S.exercises.push(e);
     closeSheet();
     if (await saveKv('exercises')) toast('Esercizio salvato');
     render();
     if (pick?.mode === 'slot') { S.pick = pick; S.slot = slot; actions.pick({ ex: e.id }); } // creato mentre lo cercavi
   },
-  find: (d) => pickSheet({ mode: d.m, b: +d.b, i: +d.i }),
+  find: (d) => pickSheet({ mode: d.m, b: +d.b, i: +d.i, m: d.muscle || '' }),
   async pick(d) {
     const P = S.pick;
     if (P.mode === 'swap') { actions.swapto({ b: P.b, i: P.i, ex: d.ex }); return; }
@@ -1274,6 +1297,15 @@ const actions = {
     if ($('f-early') && !$('f-early').checked) S.slot.early = null;
     pickSheet({ mode: 'slot' });
   },
+  async addabs() {
+    for (const x of absProposal(S.plan, S.exercises)) {
+      own(x.exId);
+      S.plan.find((w) => w.id === x.id).blocks.push({ rest: x.rest, items: [{ slotId: L.uid(), exId: x.exId, sets: x.sets, min: x.min, max: x.max, kg: null, early: null }] });
+    }
+    if (await saveKv('plan', 'exercises')) toast('Addominali aggiunti alle schede');
+    render();
+  },
+  noabs() { S.settings.abs = false; saveKv('settings'); render(); },
   delslot(d) {
     const b = planNow().blocks;
     b[d.b].items.splice(+d.i, 1);
@@ -1347,6 +1379,41 @@ $('view').addEventListener('click', (e) => {
   renderDock();
 });
 
+// Scorrere un esercizio di lato, da una parte o dall'altra, chiede se eliminarlo
+let sw = null;
+$('view').addEventListener('pointerdown', (e) => {
+  const row = e.target.closest('.swipe > button');
+  if (row && e.isPrimary && !e.button) sw = { row, x: e.clientX, y: e.clientY, dx: 0, on: false };
+});
+$('view').addEventListener('pointermove', (e) => {
+  if (!sw || !e.isPrimary) return;
+  const dx = e.clientX - sw.x;
+  if (!sw.on) {
+    if (Math.abs(e.clientY - sw.y) > 10) { sw = null; return; } // sta scorrendo la pagina
+    if (Math.abs(dx) < 10) return;
+    sw.on = true;
+    sw.row.classList.add('slide');
+    sw.row.setPointerCapture(e.pointerId);
+  }
+  sw.dx = dx;
+  sw.row.style.transform = `translateX(${dx}px)`;
+  sw.row.parentElement.classList.toggle('go', Math.abs(dx) > sw.row.offsetWidth * 0.35);
+});
+const endSwipe = (e) => {
+  if (!sw) return;
+  const { row, dx, on } = sw;
+  sw = null;
+  if (!on) return;
+  S.dragged = true; // il clic che segue non deve aprire l'esercizio
+  setTimeout(() => { S.dragged = false; }, 60);
+  row.classList.remove('slide');
+  row.style.transform = '';
+  row.parentElement.classList.remove('go');
+  if (e.type === 'pointerup' && Math.abs(dx) > row.offsetWidth * 0.35) setTimeout(() => actions.delexercise({ id: row.dataset.id }), 80);
+};
+$('view').addEventListener('pointerup', endSwipe);
+$('view').addEventListener('pointercancel', endSwipe);
+
 let noteT;
 document.addEventListener('input', (e) => {
   const t = e.target;
@@ -1372,6 +1439,12 @@ document.addEventListener('change', (e) => {
     if (t.checked && t.dataset.set !== 'wake') unlockAudio();
     if (t.dataset.set === 'loud' && navigator.audioSession) navigator.audioSession.type = t.checked ? 'playback' : 'transient';
     syncWake();
+  } else if (t.id === 'exm') { S.exm = t.value; render();
+  } else if ('order' in t.dataset) {
+    S.settings.order = t.value;
+    saveKv('settings');
+    if (S.pick) { $('pm').innerHTML = muscleOptions(); $('plist').innerHTML = pickList(); }
+    if (S.page) render();
   } else if (t.id === 'pm') { S.pick.m = t.value; $('plist').innerHTML = pickList();
   } else if (t.id === 'psel') { S.prog.sel = t.value; render();
   } else if (t.id === 'limit') { S.settings.painLimit = +t.value; saveKv('settings');

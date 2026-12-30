@@ -1,5 +1,5 @@
 // Logica pura: nessun accesso a pagina o archivio, così si può provare da sola.
-import { MUSCLES, UNITS, defaultExercises, defaultPlan, isVideoUrl } from './plan.js';
+import { MUSCLES, ORDERS, UNITS, defaultExercises, defaultPlan, isVideoUrl } from './plan.js';
 
 export const SCHEMA = 2;
 export const APP_ID = 'allenamenti-pwa';
@@ -42,7 +42,7 @@ export const weekStart = (key) => addDays(key, -((new Date(dayToMs(key)).getDay(
 const dIt = (key) => key.split('-').reverse().join('/');
 
 export const DEFAULT_SETTINGS = {
-  theme: 'dark', look: 2, sound: true, loud: false, wake: true, lastBackup: null, painLimit: 2,
+  theme: 'dark', look: 2, sound: true, loud: false, wake: true, lastBackup: null, painLimit: 2, abs: true, order: 'size', // abs: può proporre gli addominali; order: gruppi muscolari
   goals: { kgBody: null, waist: null, kcal: null, protein: null, carbs: null, fat: null },
 };
 export const DEFAULT_BLOCK = { n: 1, start: null, weeks: 10 };
@@ -672,7 +672,7 @@ export function parseBackup(text) {
     block: { n: int(b.n, 'blocco', 1, 1000), start: b.start, weeks: int(b.weeks, 'durata blocco', 1, 52) },
     settings: {
       theme: one(g.theme, ['auto', 'light', 'dark'], 'tema'), look: g.look === 2 ? 2 : 1, sound: !!g.sound, loud: !!g.loud, wake: !!g.wake,
-      lastBackup: val(g.lastBackup, 'data backup', 0, TIME_MAX, true), painLimit: int(g.painLimit, 'soglia', 0, 9), goals: normFields(g.goals),
+      lastBackup: val(g.lastBackup, 'data backup', 0, TIME_MAX, true), painLimit: int(g.painLimit, 'soglia', 0, 9), abs: g.abs !== false, order: ORDERS.some(([k]) => k === g.order) ? g.order : 'size', goals: normFields(g.goals),
     },
     sessions: unique(list(d.sessions, 'sedute').map(normSession), 'id', 'sedute duplicate'),
     body: unique(list(d.body, 'misure').map((x) => { need(isDay(obj(x, 'misure').date), 'data misure'); return { date: x.date, ...normFields(x) }; }), 'date', 'misure duplicate'),

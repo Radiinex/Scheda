@@ -7,6 +7,13 @@ export const MUSCLES = [
   'Deltoidi anteriori', 'Deltoidi laterali', 'Deltoidi posteriori', 'Trapezi', 'Bicipiti', 'Tricipiti', 'Avambracci', 'Addominali', 'Altro',
 ];
 
+// Ordine dei gruppi. count: quanti esercizi hai per gruppo; a parità resta l'ordine di MUSCLES.
+export const ORDERS = [['size', 'Grandi prima'], ['az', 'Alfabetico'], ['more', 'Più esercizi'], ['less', 'Meno esercizi']];
+export function sortMuscles(order, count) {
+  const n = (m) => count[m] || 0;
+  return [...MUSCLES].sort({ az: (a, b) => a.localeCompare(b, 'it'), more: (a, b) => n(b) - n(a), less: (a, b) => n(a) - n(b) }[order] || (() => 0));
+}
+
 // Tipo di carico. `load`: i kg sono obbligatori.
 export const UNITS = {
   kg: { label: 'kg', name: 'Kg totali', load: true },
@@ -64,6 +71,8 @@ export function defaultExercises() {
     e('estensione-incrociata', 'Estensione tricipiti incrociata al cavo, un braccio', 'Tricipiti', 'kg', 5, { uni }),
     e('estensioni-testa', 'Estensioni sopra la testa con corda', 'Tricipiti', 'kg', 5, { mon, note: 'Carico leggero.', alts: ['pushdown-corda'] }),
     e('pushdown-corda', 'Pushdown con corda', 'Tricipiti', 'kg', 5),
+    e('leg-raise-terra', 'Leg raise a terra', 'Addominali', 'corpo', 1, { alts: ['crunch-cavo'], note: 'Schiena bassa sempre a terra. Se si stacca, piega le ginocchia.' }),
+    e('crunch-cavo', 'Crunch al cavo', 'Addominali', 'kg', 5, { alts: ['leg-raise-terra'], note: 'Arrotola il busto verso il bacino. Anche ferme, le braccia tengono solo la corda.' }),
   ];
 }
 
@@ -76,7 +85,7 @@ const ENGLISH = new Map(CATALOG.map((r) => [r[0], r[8]]));
 const plain = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
 // Ogni parola cercata deve comparire nel nome, nel muscolo o nel nome inglese
 export function matches(e, query) {
-  const text = plain(`${e.name} ${e.muscle} ${ENGLISH.get(e.id) || ''}`);
+  const text = plain(`${e.name} ${e.muscle} ${ENGLISH.get(e.id) || ''} ${e.muscle === 'Addominali' ? 'abs addome core' : ''}`);
   return plain(query).split(/\s+/).every((w) => text.includes(w));
 }
 
@@ -128,6 +137,8 @@ const VIDEOS = {
   'estensione-incrociata': ['o4upZfBovtk'],
   'estensioni-testa': ['jioCqlKKrJc'],
   'pushdown-corda': ['vPeQu_L-1n0'],
+  'leg-raise-terra': ['SuIxXbKnwx4'],
+  'crunch-cavo': ['kc0PRn372lo'],
 };
 for (const r of CATALOG) if (r[6]) VIDEOS[r[0]] = r[7] ? [r[6], r[7]] : [r[6]];
 export const defaultVideo = (id) => (Object.hasOwn(VIDEOS, id) ? `https://www.youtube.com/watch?v=${VIDEOS[id][0]}` : '');
@@ -137,9 +148,10 @@ export const videoTip = (e) => (e && e.video === undefined && Object.hasOwn(VIDE
 export const isVideoUrl = (v) => /^https:\/\/[^\s"'<>]+$/.test(v);
 
 // Pausa tra un lato e l'altro, in secondi. Si cambia nell'esercizio.
-const PAUSES = { 'bulgarian-split-squat': 45, 'leg-curl-sdraiato': 45, 'leg-curl-cavo': 45, 'calf-una-gamba': 45, 'curl-scott': 45 };
-export const defaultPause = (id) => (Object.hasOwn(PAUSES, id) ? PAUSES[id] : 0);
-export const pauseOf = (e) => (e?.uni ? e.pause ?? defaultPause(e.id) : 0);
+// Vale per ogni esercizio a un lato: le gambe tolgono più fiato, quindi hanno di più.
+const LEGS = ['Quadricipiti', 'Femorali', 'Glutei', 'Adduttori', 'Polpacci'];
+export const defaultPause = (e) => (LEGS.includes(e.muscle) || e.id === 'curl-scott' ? 45 : 30);
+export const pauseOf = (e) => (e?.uni ? e.pause ?? defaultPause(e) : 0);
 
 export function defaultPlan() {
   let n = 0;
@@ -158,7 +170,8 @@ export function defaultPlan() {
       b(180, x('squat-talloni', 3, 5, 8, 80)),
       b(180, x('rdl-bilanciere', 3, 6, 10, 65)),
       b(60, x('reverse-nordic', 2, 8, 12), x('calf-una-gamba', 3, 8, 12, 30)),
-      b(90, x('alzate-seduto', 3, 8, 12, 6))),
+      b(90, x('alzate-seduto', 3, 8, 12, 6)),
+      b(60, x('leg-raise-terra', 3, 10, 15))),
     w('upper-b', 'Upper B', 'upper', warm,
       b(60, x('spinte-panca-15', 3, 8, 12, 18), x('pulley-larga', 3, 8, 12)),
       b(90, x('rematore-braccio', 4, 6, 10)),
@@ -168,6 +181,16 @@ export function defaultPlan() {
       b(120, x('bulgarian-split-squat', 3, 8, 12, 12)),
       b(90, x('leg-curl-sdraiato', 3, 8, 12)),
       b(180, x('hip-thrust', 2, 6, 10, 70)),
-      b(90, x('calf-una-gamba', 3, 8, 12, 30, { until: 2, exId: null, sets: 2 }))),
+      b(90, x('calf-una-gamba', 3, 8, 12, 30, { until: 2, exId: null, sets: 2 })),
+      b(60, x('crunch-cavo', 3, 10, 15))),
   ];
+}
+// Per chi ha già le sue schede: gli addominali si propongono a fine Lower, uno per seduta.
+// Vuoto se ci sono già o se non ci sono sedute Lower.
+export const ABS = ['leg-raise-terra', 'crunch-cavo'];
+export function absProposal(plan, exercises) {
+  const abs = new Set([...exercises, ...POOL].filter((e) => e.muscle === 'Addominali').map((e) => e.id));
+  const on = plan.filter((w) => !w.archived);
+  if (on.some((w) => w.blocks.some((b) => b.items.some((i) => abs.has(i.exId))))) return [];
+  return on.filter((w) => w.type === 'lower' && w.blocks.length).slice(0, 2).map((w, k) => ({ id: w.id, name: w.name, exId: ABS[k], sets: 3, min: 10, max: 15, rest: 60 }));
 }
