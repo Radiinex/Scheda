@@ -23,14 +23,14 @@ export function setColumn(el, { v, max, last, band }) {
 }
 
 /* Trascinamento verticale, relativo: un tocco solo non cambia nulla.
-   get(campo) dà { v, step }, set(campo, valore) lo aggiorna, end() chiude. */
+   get(campo) dà { v, step, list }: con list si passa solo per quei valori. set(campo, valore) lo aggiorna, end() chiude. */
 export function dragColumns(box, { get, set, end }) {
   let g = null;
   box.addEventListener('pointerdown', (ev) => {
     const el = ev.target.closest('[data-drag]');
     if (!el || !ev.isPrimary || ev.button || g) return;
-    const f = el.dataset.drag, { v, step } = get(f), max = +el.dataset.max;
-    g = { f, v, now: v, step, max: Math.max(v, max), px: Math.max(9, (el.clientHeight / max) * step), y: ev.clientY, moved: false };
+    const f = el.dataset.drag, { v, step, list } = get(f), max = +el.dataset.max;
+    g = { f, v, now: v, step, list: list?.filter((k) => k <= Math.max(v, max)), unit: max / el.clientHeight, max: Math.max(v, max), px: Math.max(9, (el.clientHeight / max) * step), y: ev.clientY, moved: false };
   });
   box.addEventListener('pointermove', (ev) => {
     if (!g || !ev.isPrimary) return;
@@ -41,7 +41,8 @@ export function dragColumns(box, { get, set, end }) {
       box.classList.add('hold');
       box.setPointerCapture(ev.pointerId);
     }
-    const v = Math.min(g.max, Math.max(0, Math.round((g.v + Math.round(dy / g.px) * g.step) * 100) / 100));
+    const to = g.v + dy * g.unit;
+    const v = g.list?.length ? g.list.reduce((a, k) => (Math.abs(k - to) < Math.abs(a - to) ? k : a)) : Math.min(g.max, Math.max(0, Math.round((g.v + Math.round(dy / g.px) * g.step) * 100) / 100));
     if (v !== g.now) { g.now = v; set(g.f, v); }
   });
   const stop = () => {

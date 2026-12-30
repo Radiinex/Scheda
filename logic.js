@@ -1,7 +1,8 @@
 // Logica pura: nessun accesso a pagina o archivio, così si può provare da sola.
-import { MUSCLES, ORDERS, UNITS, defaultExercises, defaultPlan, isVideoUrl } from './plan.js';
+import { MUSCLES, ORDERS, UNITS, BARS, SIZES, defaultExercises, defaultPlan, isVideoUrl } from './plan.js';
+import { FIELDS, MEALS, limit } from './food.js';
 
-export const SCHEMA = 2;
+export const SCHEMA = 3;
 export const APP_ID = 'allenamenti-pwa';
 
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
@@ -42,7 +43,8 @@ export const weekStart = (key) => addDays(key, -((new Date(dayToMs(key)).getDay(
 const dIt = (key) => key.split('-').reverse().join('/');
 
 export const DEFAULT_SETTINGS = {
-  theme: 'dark', look: 2, sound: true, loud: false, wake: true, lastBackup: null, painLimit: 2, abs: true, order: 'size', // abs: può proporre gli addominali; order: gruppi muscolari
+  theme: 'dark', look: 2, sound: true, loud: false, wake: true, lastBackup: null, painLimit: 2, abs: true, rests: true, order: 'size', // abs, rests: può proporre addominali e recuperi più corti; order: gruppi muscolari
+  gear: { big: 15, ez: 6.5, plates: { 20: 2, 15: 2, 10: 2, 5: 2 } }, // peso dei bilancieri e quanti dischi per misura
   goals: { kgBody: null, waist: null, kcal: null, protein: null, carbs: null, fat: null },
 };
 export const DEFAULT_BLOCK = { n: 1, start: null, weeks: 10 };
@@ -144,8 +146,9 @@ export function rampItems(session) {
     return true;
   });
 }
-export function rampKg(kg, pct, step) {
+export function rampKg(kg, pct, step, loads = null) {
   if (!kg) return null;
+  if (loads) return loads.filter((k) => k < kg).reduce((a, k) => (a === null || Math.abs(k - kg * pct) <= Math.abs(a - kg * pct) ? k : a), null);
   let n = Math.max(1, Math.round(round((kg * pct) / step, 6)));
   if (n > 1 && round(n * step) >= kg) n--; // con scatti grandi il 90% può arrivare al peso di lavoro
   return round(n * step);
@@ -203,8 +206,16 @@ export function prefill(sessions, session, pos) {
 
 /* ---------- Progressione e fastidio ---------- */
 
-// Almeno il 2%, arrotondato allo scatto possibile
-export const increase = (kg, step) => round(kg + Math.max(1, Math.ceil(round((kg * 0.02) / step, 6))) * step);
+// `loads`: con il bilanciere, i soli pesi che si possono comporre con i dischi che hai.
+// Almeno il 2%, arrotondato allo scatto possibile. Null se i dischi sono finiti.
+export const increase = (kg, step, loads = null) => (loads ? loads.find((k) => k >= round(kg * 1.02)) ?? null
+  : round(kg + Math.max(1, Math.ceil(round((kg * 0.02) / step, 6))) * step));
+// Circa il 10% in meno; null se lo scatto è troppo grande
+export function lighter(kg, step, loads = null) {
+  if (!kg) return null;
+  const down = loads ? loads.filter((k) => k < kg).reduce((a, k) => (Math.abs(k - kg * 0.9) <= Math.abs(a - kg * 0.9) ? k : a), 0) : round(Math.floor(round((kg * 0.9) / step, 6)) * step);
+  return down && down >= kg * 0.8 ? down : null;
+}
 
 // Salto oltre il 10%: quante ripetizioni servono col peso di oggi per farne ancora `min` col prossimo.
 // Stima con la formula di Epley, mai oltre 20. Se il salto è piccolo, null.
@@ -214,14 +225,16 @@ export function repsBefore(kg, next, min, max) {
 }
 
 // Tutte le serie previste al massimo? -> cosa fare. Altrimenti null.
-export function evaluate(item, target = item) {
+export function evaluate(item, target = item, loads = null) {
   const full = item.log.filter((l) => isFull(item, l)).length, all = entries(item);
   if (full < item.sets || !all.every((e) => e.reps >= target.max)) return null;
-  const loads = all.map((e) => e.kg);
-  if (loads.some((k) => k === null) || !Math.max(...loads)) return { type: 'up', kg: null };
-  const top = Math.max(...loads);
-  if (!loads.every((k) => k === top)) return { type: 'level', kg: top };
-  const next = increase(top, target.step), goal = repsBefore(top, next, target.min, target.max);
+  const used = all.map((e) => e.kg);
+  if (used.some((k) => k === null) || !Math.max(...used)) return { type: 'up', kg: null };
+  const top = Math.max(...used);
+  if (!used.every((k) => k === top)) return { type: 'level', kg: top };
+  const next = increase(top, target.step, loads);
+  if (next === null) return { type: 'up', kg: null };
+  const goal = repsBefore(top, next, target.min, target.max);
   return goal && all.some((x) => x.reps < goal) ? { type: 'reps', kg: top, next, goal } : { type: 'up', kg: next };
 }
 
@@ -232,7 +245,16 @@ const alarm = (items, limit) => {
   return pain !== null && pain > limit ? { type: 'pain', pain } : null;
 };
 
-// Consiglio a inizio esercizio. o = { limit, monitored: Set di exId }
+// Rientro: la pausa più lunga da quando hai fatto l'esercizio, se è di almeno due settimane. Altrimenti 0.
+// Si guarda ogni seduta, non solo l'esercizio: con quattro schede lo stesso esercizio torna anche dopo 10-14 giorni.
+export const LAYOFF = 14;
+export function layoff(sessions, ref, since) {
+  const t = sessions.filter((s) => s.id !== ref.id && s.startedAt >= since && s.startedAt < ref.startedAt && countDone(s)).map((s) => s.startedAt).sort((a, b) => a - b);
+  const days = [...t, ref.startedAt].map((x) => dayKey(x)), max = Math.max(0, ...days.map((d, i) => (i ? daysBetween(days[i - 1], d) : 0)));
+  return max >= LAYOFF ? max : 0;
+}
+
+// Consiglio a inizio esercizio. o = { limit, monitored: Set di exId, loads: exId -> pesi possibili o null }
 export function advice(sessions, item, ref, o) {
   const pick = (s) => itemsOf(s).filter((i) => i.exId === item.exId);
   const now = alarm(pick(ref), o.limit);
@@ -243,7 +265,12 @@ export function advice(sessions, item, ref, o) {
   if (before) return before;
   const mon = o.monitored.has(item.exId);
   if (mon && p.session.after.feel === 'peggio') return { type: 'worse' };
-  const up = evaluate(p.item, item);
+  const loads = o.loads?.(item.exId), days = layoff(sessions, ref, p.session.startedAt);
+  if (days) {
+    const at = Math.max(0, ...entries(p.item).map((e) => e.kg || 0)) || null;
+    return { type: 'back', days, at, kg: lighter(at, item.step, loads) };
+  }
+  const up = evaluate(p.item, item, loads);
   if (!up || !mon) return up;
   // Una risposta mancante non vale come positiva
   if (maxPain(pick(p.session)) === null) return { type: 'nopain', sid: p.session.id };
@@ -264,15 +291,15 @@ export function compare(item, old) {
 // Fermo: le ultime 3 volte, allo stesso peso, nessuna è andata meglio di quella prima (nemmeno con più margine).
 // Con pause oltre 3 settimane non vale. kg: il peso da cui ripartire, circa -10%; null se lo scatto è troppo grande.
 export const STALL = 3;
-export function stall(sessions, item, ref) {
+export function stall(sessions, item, ref, loads = null) {
   const w = previous(sessions, item, ref).slice(0, STALL + 1);
   if (w.length <= STALL || item.applied !== null) return null;
   const days = [ref, ...w.map((p) => p.session)].map((s) => dayKey(s.startedAt));
   if (days.some((k, i) => i && daysBetween(k, days[i - 1]) > 21)) return null;
   const base = w[STALL].item, c = w.slice(0, STALL).map((p) => compare(p.item, base));
   if (c.some((r) => !r || r.n < 2 || r.to !== r.from || r.reps > 0 || r.kg > 0 || r.effort > 0)) return null;
-  const kg = c[0].to, down = round(Math.floor(round((kg * 0.9) / item.step, 6)) * item.step);
-  return { at: kg || null, kg: kg && down >= kg * 0.8 ? down : null };
+  const kg = c[0].to;
+  return { at: kg || null, kg: lighter(kg, item.step, loads) };
 }
 
 // Esercizio seguito a 10-15 e tutto bene nelle ultime 3 volte: si può proporre 8-12.
@@ -283,7 +310,7 @@ export function canLower(sessions, item, ref, o) {
   const pick = (s) => itemsOf(s).filter((i) => i.exId === item.exId);
   if (alarm(pick(ref), o.limit)) return false;
   const last = previous(sessions, item, ref).slice(0, LOWER.times);
-  return last.length === LOWER.times && last.every(({ session: s }) => maxPain(pick(s)) !== null && !alarm(pick(s), o.limit)
+  return last.length === LOWER.times && !layoff(sessions, ref, last[0].session.startedAt) && last.every(({ session: s }) => maxPain(pick(s)) !== null && !alarm(pick(s), o.limit)
     && s.after.feel !== null && s.after.feel !== 'peggio' && s.after.night === false);
 }
 
@@ -293,7 +320,7 @@ export function outcome(item, session, o) {
   if (a) return { ...a, today: true };
   const mon = o.monitored.has(item.exId);
   if (mon && session.after.feel === 'peggio') return { type: 'worse' };
-  const up = evaluate(item);
+  const up = evaluate(item, item, o.loads?.(item.exId));
   if (!up) return null;
   if (mon && item.pain === null) return { type: 'nopain', sid: session.id };
   return { ...up, wait: mon && session.after.feel === null };
@@ -306,6 +333,60 @@ export function pendingAfter(sessions, monitored, today = dayKey()) {
     return s.endedAt !== null && !s.after.asked && n >= 1 && n <= 7
       && itemsOf(s).some((i) => setsDone(i) && (monitored.has(i.exId) || i.pain > 0 || i.gave || i.weak));
   }).sort((a, b) => b.startedAt - a.startedAt);
+}
+
+/* ---------- Dischi ---------- */
+
+// Tutti i pesi possibili, dal più leggero: { kg, side: dischi per lato }. I dischi vanno a coppie; a parità di peso, il minor numero.
+export function plateLoads(bar, plates) {
+  let m = new Map([[0, []]]);
+  for (const size of SIZES) {
+    const next = new Map(m);
+    for (const [sum, side] of m) {
+      for (let k = 1; k <= Math.floor((plates[size] || 0) / 2); k++) {
+        const t = round(sum + k * size), l = [...side, ...Array(k).fill(size)], old = next.get(t);
+        if (!old || l.length < old.length || (l.length === old.length && l[0] > old[0])) next.set(t, l);
+      }
+    }
+    m = next;
+  }
+  return [...m].map(([s, side]) => ({ kg: round(bar + 2 * s), side })).sort((a, b) => a.kg - b.kg);
+}
+
+/* ---------- Durata e seduta corta ---------- */
+
+const SET_TIME = 40, RAMP_TIME = 30, WARM_TIME = 240; // secondi
+// Minuti che mancano alla fine. pause: exId -> secondi tra i lati
+export function minutes(session, pause, whole = false) {
+  const l = order(session).filter((p) => { const it = session.blocks[p.b].items[p.i]; return whole || (!it.stopped && !getEntry(it, p.s, p.side)); });
+  let t = session.warmup && (whole || !session.warmed) ? WARM_TIME : 0;
+  for (const it of rampItems(session)) if (whole || (!it.stopped && !setsDone(it))) RAMP.forEach((r, k) => { if (whole || !it.ramp?.[k]) t += RAMP_TIME * (it.uni ? 2 : 1) + r.rest; });
+  l.forEach((p, k) => {
+    const n = l[k + 1];
+    t += SET_TIME + (!n ? 0 : n.b === p.b && n.i === p.i && n.s === p.s ? pause(session.blocks[p.b].items[p.i].exId) : restAfter(session, p, n));
+  });
+  return t / 60;
+}
+// Il tuo ritmo: quanto durano davvero le ultime sedute complete rispetto alla stima
+export function pace(sessions, pause) {
+  const r = sessions.filter((s) => s.endedAt !== null && countDone(s) && countDone(s) >= countAll(s) * 0.8).sort((a, b) => b.startedAt - a.startedAt).slice(0, 5)
+    .map((s) => (s.endedAt - s.startedAt) / 6e4 / minutes(s, pause, true)).sort((a, b) => a - b);
+  return r.length < 2 ? 1 : Math.min(1.8, Math.max(0.7, r[Math.floor(r.length / 2)]));
+}
+// Seduta corta: una serie in meno agli esercizi secondari. Al primo esercizio di ogni muscolo grande ne restano almeno 3.
+export function spare(session) {
+  const seen = new Set();
+  return itemsOf(session).filter((it) => {
+    const main = !!BIG[it.muscle] && !seen.has(it.muscle), n = it.log.length;
+    seen.add(it.muscle);
+    return !it.stopped && n > (main ? 3 : 1) && it.log[n - 1] === null;
+  });
+}
+// `sets` non cambia: con una serie in meno non si propone un aumento
+export function shorten(session) { spare(session).forEach((it) => it.log.pop()); session.short = true; }
+export function lengthen(session) {
+  itemsOf(session).forEach((it) => { while (!it.stopped && it.log.length < it.sets) it.log.push(null); });
+  delete session.short;
 }
 
 /* ---------- Seduta consigliata ---------- */
@@ -551,6 +632,7 @@ const STEPS = {
       })),
     };
   },
+  2: (d) => ({ ...d, foods: d.foods || [], diary: d.diary || [] }), // diario dei pasti
 };
 export function migrate(data, from) {
   let d = structuredClone(data);
@@ -560,8 +642,8 @@ export function migrate(data, from) {
 
 /* ---------- Backup ---------- */
 
-export const makeBackup = ({ plan, exercises, settings, block, sessions, body }) => ({
-  app: APP_ID, schema: SCHEMA, exportedAt: new Date().toISOString(), plan, exercises, settings, block, sessions, body,
+export const makeBackup = ({ plan, exercises, settings, block, sessions, body, foods = [], diary = [] }) => ({
+  app: APP_ID, schema: SCHEMA, exportedAt: new Date().toISOString(), plan, exercises, settings, block, sessions, body, foods, diary,
 });
 
 class BadBackup extends Error {}
@@ -594,6 +676,7 @@ const normExercise = (e) => {
     alts: list(e.alts, 'alternative', 100).map((a) => id(a, 'alternative')), archived: !!e.archived,
     ...(typeof e.video === 'string' && { video: videoUrl(e.video) }),
     ...(e.pause !== undefined && { pause: int(e.pause, 'pausa tra i lati', 0, 600) }),
+    ...(e.bar !== undefined && { bar: one(e.bar, ['', ...Object.keys(BARS)], 'bilanciere') }),
   };
 };
 const normBlocks = (blocks, fn) => list(blocks, 'blocchi', 60).map((b) => {
@@ -633,7 +716,7 @@ const normSession = (s) => {
   return {
     id: id(s.id, 'seduta'), workoutId: id(s.workoutId, 'seduta'), name: id(s.name, 'nome seduta'), type: one(s.type, types, 'tipo di seduta'),
     startedAt: val(s.startedAt, 'data seduta', 0, TIME_MAX), endedAt: val(s.endedAt, 'data seduta', 0, TIME_MAX, true),
-    warmup: str(s.warmup ?? '', 'riscaldamento', 500), warmed: !!s.warmed,
+    warmup: str(s.warmup ?? '', 'riscaldamento', 500), warmed: !!s.warmed, ...(s.short && { short: true }),
     after: { feel: one(a.feel ?? null, ['meglio', 'uguale', 'peggio', null], 'giorno dopo'), night: one(a.night ?? null, [true, false, null], 'notte'), asked: !!a.asked },
     blocks: normBlocks(s.blocks, (i) => {
       obj(i, 'esercizio');
@@ -655,6 +738,33 @@ const normSession = (s) => {
 };
 const normFields = (d) => Object.fromEntries(BODY_FIELDS.map(([f, label, , lo, hi]) => [f, val(d?.[f], label, lo, hi, true)]));
 
+const normFood = (f, what) => {
+  const per = one(obj(f, what).per, ['g', 'ml', 'pz'], what);
+  return {
+    name: id(str(f.name, what, 150), what), brand: str(f.brand ?? '', what, 80), per,
+    n: Object.fromEntries(FIELDS.map((k) => [k, val(obj(f.n, what)[k], what, 0, limit(k, per), k !== 'kcal')])),
+  };
+};
+const normFoods = (l) => unique(list(l, 'alimenti').map((f) => ({
+  id: id(obj(f, 'alimento').id, 'alimento'), ...normFood(f, 'alimento'), code: str(f.code ?? '', 'codice a barre', 20), portion: val(f.portion, 'porzione', 0, 5000, true),
+  src: one(f.src, ['mine', 'off', 'base'], 'alimento'), used: val(f.used, 'alimento', 0, TIME_MAX), count: int(f.count, 'alimento', 0, 1e6), last: val(f.last, 'quantità', 0, 10000, true),
+})), 'id', 'alimenti duplicati');
+const normDiary = (l) => unique(list(l, 'pasti', 1e6).map((x) => {
+  need(isDay(obj(x, 'pasto').date), 'data del pasto');
+  return {
+    id: id(x.id, 'pasto'), date: x.date, meal: int(x.meal, 'pasto', 0, MEALS.length - 1), foodId: id(x.foodId, 'pasto'), ...normFood(x, 'pasto'),
+    qty: val(x.qty, 'quantità', 0, 10000), at: val(x.at, 'pasto', 0, TIME_MAX),
+  };
+}), 'id', 'pasti duplicati');
+const normGear = (g) => {
+  if (g === undefined) return structuredClone(DEFAULT_SETTINGS.gear);
+  const p = obj(obj(g, 'bilancieri').plates, 'dischi');
+  return {
+    big: val(g.big, 'bilanciere', 0, 100), ez: val(g.ez, 'bilanciere', 0, 100),
+    plates: Object.fromEntries(SIZES.filter((s) => p[s]).map((s) => [s, int(p[s], 'dischi', 0, 20)])),
+  };
+};
+
 export function parseBackup(text) {
   let d;
   try { d = JSON.parse(text); } catch { throw new BadBackup('Il file non è un JSON leggibile.'); }
@@ -672,10 +782,11 @@ export function parseBackup(text) {
     block: { n: int(b.n, 'blocco', 1, 1000), start: b.start, weeks: int(b.weeks, 'durata blocco', 1, 52) },
     settings: {
       theme: one(g.theme, ['auto', 'light', 'dark'], 'tema'), look: g.look === 2 ? 2 : 1, sound: !!g.sound, loud: !!g.loud, wake: !!g.wake,
-      lastBackup: val(g.lastBackup, 'data backup', 0, TIME_MAX, true), painLimit: int(g.painLimit, 'soglia', 0, 9), abs: g.abs !== false, order: ORDERS.some(([k]) => k === g.order) ? g.order : 'size', goals: normFields(g.goals),
+      lastBackup: val(g.lastBackup, 'data backup', 0, TIME_MAX, true), painLimit: int(g.painLimit, 'soglia', 0, 9), abs: g.abs !== false, rests: g.rests !== false, gear: normGear(g.gear), order: ORDERS.some(([k]) => k === g.order) ? g.order : 'size', goals: normFields(g.goals),
     },
     sessions: unique(list(d.sessions, 'sedute').map(normSession), 'id', 'sedute duplicate'),
     body: unique(list(d.body, 'misure').map((x) => { need(isDay(obj(x, 'misure').date), 'data misure'); return { date: x.date, ...normFields(x) }; }), 'date', 'misure duplicate'),
+    foods: normFoods(d.foods), diary: normDiary(d.diary),
   };
 }
 

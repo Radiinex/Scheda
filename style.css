@@ -494,3 +494,37 @@ dialog:focus { outline: 0; }
 .swipe > .slide { transition: none; }
 .col > em { min-height: 4px; }
 .rest-top h1 small { display: block; margin-top: 2px; font-size: 16px; font-weight: 500; letter-spacing: 0; }
+
+/* Dischi per lato e seduta corta */
+#plates { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 8px; min-height: 48px; margin-top: 6px; font-size: 16px; }
+#plates button { min-height: 44px; padding: 0 14px; border-radius: 12px; background: var(--field); border: 1.5px solid var(--line); font-weight: 700; }
+.ramp small:empty { display: none; }
+.lead + .more { margin: 4px 0 0; padding: 0; text-align: left; }
+
+/* ---- Pasti ---- */
+#tabs button { font-size: 11.5px; } #tabs [aria-current] svg { padding-inline: 12px; width: 49px; }
+.days { display: flex; align-items: center; gap: 2px; font-weight: 600; } .days b { min-width: 76px; text-align: center; }
+.days button { min-width: 44px; min-height: 44px; font-size: 26px; line-height: 1; color: var(--blue); } .days button:disabled { opacity: .3; }
+.fuel .big { line-height: 1.05; } .fuel .meter { height: 10px; margin: 8px 0 4px; border-radius: 5px; }
+.macs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 12px; }
+.mac { position: relative; overflow: hidden; display: grid; align-content: space-between; justify-items: center; gap: 2px; min-height: 128px; padding: 10px 4px; border-radius: 18px; background: var(--well); text-align: center; }
+.mac svg { position: absolute; inset: 0; width: 100%; height: 100%; } .mac rect { fill: var(--level); } .mac.past rect { fill: var(--yellow); }
+.mac.past { color: var(--on-yellow); }
+.mac b, .mac small { position: relative; } .mac b { font: 700 25px/1 var(--round); font-variant-numeric: tabular-nums; } .mac small { font-size: 13px; font-weight: 600; line-height: 1.25; }
+.meal-top { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 16px; } .meal-top > span { flex: 1; min-width: 0; }
+.meal-top b { display: block; font: 700 19px/1.2 var(--round); } .meal-top small { font-size: 14px; color: var(--soft); }
+.meal .row { border-top: 1px solid var(--line); min-height: 54px; }
+.plus { flex: none; width: 48px; height: 48px; border-radius: 14px; background: var(--field); color: var(--blue); font-size: 26px; font-weight: 600; line-height: 1; }
+.again { min-height: 44px; padding: 0 8px; color: var(--blue); font-size: 14px; font-weight: 600; }
+.qty { display: grid; grid-template-columns: 64px 1fr 64px; align-items: center; margin-top: 14px; border-radius: 22px; background: var(--well); }
+.qty button { min-height: 84px; font-size: 30px; font-weight: 600; } .qty label { padding: 12px 0; text-align: center; }
+.qty input { display: block; width: 100%; padding: 0; border: 0; outline: 0; background: none; text-align: center; font: 700 46px/1 var(--round); font-variant-numeric: tabular-nums; }
+.qty:focus-within { box-shadow: inset 0 0 0 3px var(--ink); } .qty small { font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 14px; } .chips button { min-height: 44px; padding: 0 14px; border-radius: 14px; background: var(--field); border: 1.5px solid var(--line); font-weight: 600; font-size: 15px; }
+#esum { margin-bottom: 14px; } #esum b { color: var(--ink); }
+.cam { position: relative; height: 38dvh; margin-top: 10px; border-radius: 20px; overflow: hidden; background: #000; } .cam video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cam > i { position: absolute; inset: 28% 9%; border: 3px solid #fff; border-radius: 16px; box-shadow: 0 0 0 100vmax #0005; }
+.cam button { position: absolute; right: 10px; bottom: 10px; min-height: 44px; padding: 0 16px; border-radius: 14px; background: #000a; color: #fff; font-weight: 700; } .cam [aria-pressed="true"] { background: #fff; color: #000; }
+.code { display: grid; grid-template-columns: 1fr auto; gap: 8px; margin-top: 12px; } .code .btn { width: auto; }
+input.f:disabled { opacity: .6; }
+dialog .gap { margin-top: 14px; }

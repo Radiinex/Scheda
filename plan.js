@@ -152,6 +152,15 @@ export const isVideoUrl = (v) => /^https:\/\/[^\s"'<>]+$/.test(v);
 export const PAUSE = 60;
 export const pauseOf = (e) => (e?.uni ? e.pause ?? PAUSE : 0);
 
+// Bilanciere usato da un esercizio. `bar` sull'esercizio vale più di questo elenco; vuoto: nessuno.
+export const BARS = { big: 'Bilanciere grande', ez: 'Bilanciere EZ' };
+export const SIZES = [25, 20, 15, 10, 5, 2.5, 1.25];
+const BIG_BAR = ['squat-talloni', 'squat', 'rdl-bilanciere', 'hip-thrust', 'panca-piana', 'panca-inclinata', 'panca-declinata',
+  'rematore-bilanciere', 'glute-bridge', 'military-press', 'scrollate-bilanciere', 'curl-bilanciere'];
+const EZ_BAR = ['curl-ez', 'french-press', 'curl-inverso'];
+export const defaultBar = (id) => (BIG_BAR.includes(id) ? 'big' : EZ_BAR.includes(id) ? 'ez' : '');
+export const barOf = (e) => (e?.unit === 'kg' ? e.bar ?? defaultBar(e.id) : '');
+
 export function defaultPlan() {
   let n = 0;
   // early: cosa cambia nelle prime settimane del blocco (serie o esercizio)
@@ -161,10 +170,10 @@ export function defaultPlan() {
   const warm = 'Extrarotazioni con elastico 2 × 12–15';
   return [
     w('upper-a', 'Upper A', 'upper', warm,
-      b(90, x('spinta-cavo-braccio', 3, 10, 15)),
-      b(90, x('iliac-pulldown', 4, 8, 12, 20)),
+      b(60, x('spinta-cavo-braccio', 3, 10, 15)),
+      b(60, x('iliac-pulldown', 4, 8, 12, 20)),
       b(60, x('piegamenti-manubri', 3, 8, 15), x('curl-ez', 3, 8, 12)),
-      b(90, x('estensione-braccio', 2, 8, 12))),
+      b(60, x('estensione-braccio', 2, 8, 12))),
     w('lower-a', 'Lower A', 'lower', '',
       b(180, x('squat-talloni', 3, 5, 8, 80)),
       b(180, x('rdl-bilanciere', 3, 6, 10, 65)),
@@ -173,14 +182,14 @@ export function defaultPlan() {
       b(60, x('leg-raise-terra', 3, 10, 15))),
     w('upper-b', 'Upper B', 'upper', warm,
       b(60, x('spinte-panca-15', 3, 8, 12, 18), x('pulley-larga', 3, 8, 12)),
-      b(90, x('rematore-braccio', 4, 6, 10)),
-      b(90, x('alzate-cavo', 3, 8, 12)),
+      b(60, x('rematore-braccio', 4, 6, 10)),
+      b(60, x('alzate-cavo', 3, 8, 12)),
       b(60, x('curl-scott', 2, 8, 12), x('estensioni-testa', 2, 10, 15, null, { until: 2, exId: 'pushdown-corda', sets: null }))),
     w('lower-b', 'Lower B', 'lower', '',
       b(120, x('bulgarian-split-squat', 3, 8, 12, 12)),
-      b(90, x('leg-curl-sdraiato', 3, 8, 12)),
+      b(60, x('leg-curl-sdraiato', 3, 8, 12)),
       b(180, x('hip-thrust', 2, 6, 10, 70)),
-      b(90, x('calf-una-gamba', 3, 8, 12, 30, { until: 2, exId: null, sets: 2 })),
+      b(60, x('calf-una-gamba', 3, 8, 12, 30, { until: 2, exId: null, sets: 2 })),
       b(60, x('crunch-cavo', 3, 10, 15))),
   ];
 }
@@ -192,4 +201,15 @@ export function absProposal(plan, exercises) {
   const on = plan.filter((w) => !w.archived);
   if (on.some((w) => w.blocks.some((b) => b.items.some((i) => abs.has(i.exId))))) return [];
   return on.filter((w) => w.type === 'lower' && w.blocks.length).slice(0, 2).map((w, k) => ({ id: w.id, name: w.name, exId: ABS[k], sets: 3, min: 10, max: 15, rest: 60 }));
+}
+
+// Con la pausa tra i lati, ogni braccio o gamba riposa già a lungo: a serie finita bastano 60 secondi.
+// Restano fuori le coppie, i recuperi oltre 90 secondi e gli esercizi per quadricipiti e glutei, più pesanti.
+export function restProposal(plan, exercises) {
+  const byId = new Map(exercises.map((e) => [e.id, e]));
+  return plan.filter((w) => !w.archived).flatMap((w) => w.blocks.flatMap((b, i) => {
+    const e = b.items.length === 1 && byId.get(b.items[0].exId);
+    return e && pauseOf(e) >= 30 && b.rest > 60 && b.rest <= 90 && !['Quadricipiti', 'Glutei'].includes(e.muscle)
+      ? [{ id: w.id, b: i, exId: e.id, save: (b.rest - 60) * b.items[0].sets }] : [];
+  }));
 }
