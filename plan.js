@@ -147,10 +147,10 @@ export const videoOf = (e) => (e ? e.video ?? defaultVideo(e.id) : '');
 export const videoTip = (e) => (e && e.video === undefined && Object.hasOwn(VIDEOS, e.id) && VIDEOS[e.id][1]) || '';
 export const isVideoUrl = (v) => /^https:\/\/[^\s"'<>]+$/.test(v);
 
-// Pausa tra un lato e l'altro, in secondi. Si cambia nell'esercizio.
-// Vale per ogni esercizio a un lato.
+// Pausa tra un lato e l'altro, in secondi: uguale al recupero a serie finita, se nell'esercizio non ne scegli una.
+// PAUSE serve solo dove il recupero è 0.
 export const PAUSE = 60;
-export const pauseOf = (e) => (e?.uni ? e.pause ?? PAUSE : 0);
+export const pauseOf = (e, rest) => (e?.uni ? e.pause ?? (rest || PAUSE) : 0);
 
 // Bilanciere usato da un esercizio. `bar` sull'esercizio vale più di questo elenco; vuoto: nessuno.
 export const BARS = { big: 'Bilanciere grande', ez: 'Bilanciere EZ' };
@@ -209,7 +209,7 @@ export function restProposal(plan, exercises) {
   const byId = new Map(exercises.map((e) => [e.id, e]));
   return plan.filter((w) => !w.archived).flatMap((w) => w.blocks.flatMap((b, i) => {
     const e = b.items.length === 1 && byId.get(b.items[0].exId);
-    return e && pauseOf(e) >= 30 && b.rest > 60 && b.rest <= 90 && !['Quadricipiti', 'Glutei'].includes(e.muscle)
-      ? [{ id: w.id, b: i, exId: e.id, save: (b.rest - 60) * b.items[0].sets }] : [];
+    return e && pauseOf(e, b.rest) >= 30 && b.rest > 60 && b.rest <= 90 && !['Quadricipiti', 'Glutei'].includes(e.muscle)
+      ? [{ id: w.id, b: i, exId: e.id, save: (b.rest - 60) * b.items[0].sets * (e.pause === undefined ? 2 : 1) }] : [];
   }));
 }

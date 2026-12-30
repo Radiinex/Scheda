@@ -135,7 +135,22 @@ export function restAfter(session, at, next) {
   return b.rest && b.items.length > 1 && next && next.b === at.b && next.i === at.i ? Math.max(b.rest, 90) : b.rest;
 }
 // Avvicinamento: due serie leggere sul primo esercizio con carico di petto, schiena e gambe. Fuori dal volume.
-export const RAMP = [{ pct: 0.5, reps: '8', rest: 60 }, { pct: 0.9, reps: '2–3', rest: 90 }];
+// rest: quota del recupero dell'esercizio. side: vuole anche la pausa per cambiare lato.
+export const RAMP = [{ pct: 0.5, reps: '8', rest: 0.5, side: false }, { pct: 0.9, reps: '2–3', rest: 1, side: true }];
+// Secondi dopo la serie di avvicinamento k e tra un lato e l'altro. In coppia non c'è l'altro esercizio a fare da recupero: valgono i 90 secondi.
+export function rampRest(session, item, k, pause) {
+  const b = session.blocks.find((x) => x.items.includes(item)), r = RAMP[k];
+  const base = b.rest && b.items.length > 1 ? Math.max(b.rest, 90) : b.rest;
+  return { rest: Math.round((base * r.rest) / 5) * 5, side: item.uni && r.side ? pause : 0 };
+}
+// Segna la serie k: con la pausa tra i lati prima la sinistra (rampL), poi la destra. Restituisce il recupero da far partire.
+export function doRamp(session, item, k, pause) {
+  const was = !!item.ramp?.[k], { rest, side } = rampRest(session, item, k, pause);
+  if (!was && side && !item.rampL) { item.rampL = true; return { wait: side, side: true }; }
+  if (RAMP[k].side) delete item.rampL;
+  item.ramp = RAMP.map((_, j) => (j === k ? !was : !!item.ramp?.[j]));
+  return was ? null : { wait: rest, side: false };
+}
 const BIG = { Petto: 'petto', Schiena: 'schiena', Quadricipiti: 'gambe', Femorali: 'gambe', Glutei: 'gambe' };
 export function rampItems(session) {
   const seen = new Set();
@@ -356,14 +371,18 @@ export function plateLoads(bar, plates) {
 /* ---------- Durata e seduta corta ---------- */
 
 const SET_TIME = 40, RAMP_TIME = 30, WARM_TIME = 240; // secondi
-// Minuti che mancano alla fine. pause: exId -> secondi tra i lati
+// Minuti che mancano alla fine. pause: (exId, recupero del blocco) -> secondi tra i lati
 export function minutes(session, pause, whole = false) {
   const l = order(session).filter((p) => { const it = session.blocks[p.b].items[p.i]; return whole || (!it.stopped && !getEntry(it, p.s, p.side)); });
   let t = session.warmup && (whole || !session.warmed) ? WARM_TIME : 0;
-  for (const it of rampItems(session)) if (whole || (!it.stopped && !setsDone(it))) RAMP.forEach((r, k) => { if (whole || !it.ramp?.[k]) t += RAMP_TIME * (it.uni ? 2 : 1) + r.rest; });
+  for (const it of rampItems(session)) if (whole || (!it.stopped && !setsDone(it))) RAMP.forEach((r, k) => {
+    if (!whole && it.ramp?.[k]) return;
+    const w = rampRest(session, it, k, pause(it.exId, session.blocks.find((x) => x.items.includes(it)).rest)), half = !whole && r.side && it.rampL;
+    t += RAMP_TIME * (it.uni && !half ? 2 : 1) + w.rest + (half ? 0 : w.side);
+  });
   l.forEach((p, k) => {
     const n = l[k + 1];
-    t += SET_TIME + (!n ? 0 : n.b === p.b && n.i === p.i && n.s === p.s ? pause(session.blocks[p.b].items[p.i].exId) : restAfter(session, p, n));
+    t += SET_TIME + (!n ? 0 : n.b === p.b && n.i === p.i && n.s === p.s ? pause(session.blocks[p.b].items[p.i].exId, session.blocks[p.b].rest) : restAfter(session, p, n));
   });
   return t / 60;
 }
@@ -726,7 +745,7 @@ const normSession = (s) => {
         unit: one(i.unit, unitIds, 'tipo di carico'), step: val(i.step, 'scatto', 0.1, 100), uni, ...range(i),
         rir: list(i.rir, 'margine', 2).map((n) => int(n, 'margine', 0, 10)), occ: int(i.occ, 'esercizio', 1, 50), applied: val(i.applied, 'kg', 0, 1000, true),
         pain: int(i.pain, 'fastidio', 0, 10, true), gave: !!i.gave, weak: !!i.weak, stopped: !!i.stopped, note: str(i.note ?? '', 'nota', 5000),
-        ...(i.ramp !== undefined && { ramp: list(i.ramp, 'avvicinamento', 2).map(Boolean) }),
+        ...(i.ramp !== undefined && { ramp: list(i.ramp, 'avvicinamento', 2).map(Boolean) }), ...(i.rampL && { rampL: true }),
         log: list(i.log, 'serie', 50).map((l) => {
           if (!uni || !l) return normEntry(l);
           const r = { L: normEntry(l.L), R: normEntry(l.R) };

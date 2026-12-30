@@ -1,5 +1,5 @@
 import * as L from './logic.js';
-import { MUSCLES, ORDERS, sortMuscles, UNITS, POOL, matches, defaultExercises, defaultPlan, defaultVideo, videoOf, videoTip, isVideoUrl, PAUSE, pauseOf, newStep, absProposal, restProposal, BARS, SIZES, barOf, defaultBar } from './plan.js';
+import { MUSCLES, ORDERS, sortMuscles, UNITS, POOL, matches, defaultExercises, defaultPlan, defaultVideo, videoOf, videoTip, isVideoUrl, pauseOf, newStep, absProposal, restProposal, BARS, SIZES, barOf, defaultBar } from './plan.js';
 import * as db from './db.js';
 import { lineChart } from './chart.js';
 import * as V from './level.js';
@@ -54,7 +54,8 @@ function sideText(exId, kg) {
   const x = kg !== null && loadsOf(exId)?.find((l) => l.kg === kg);
   return !x ? '' : x.side.length ? `${x.side.map((k) => fmt(k)).join(' + ')} per lato` : 'solo il bilanciere';
 }
-const pauseId = (id) => pauseOf(byId(id));
+const pauseId = (id, rest) => pauseOf(byId(id), rest);
+const pauseIn = (s, it) => pauseId(it.exId, s.blocks.find((b) => b.items.includes(it)).rest);
 const about = (min) => Math.max(5, Math.round((min * L.pace(S.sessions, pauseId)) / 5) * 5);
 const week = () => L.blockWeek(S.block);
 const options = (list, cur) => list.map(([v, n]) => `<option value="${esc(v)}" ${String(v) === String(cur) ? 'selected' : ''}>${esc(n)}</option>`).join('');
@@ -468,11 +469,23 @@ function rampBase(s, it, p) {
 }
 const rampAt = (kg, r, it) => L.rampKg(kg, r.pct, it.step, kgsOf(it.exId));
 const rampText = (kg, r, it) => { const k = rampAt(kg, r, it); return k === null ? `${r.pct * 100}%` : kgText(k); };
+const rampSide = (s, it, r) => (it.uni && r.side && pauseIn(s, it) ? (it.rampL ? 'destra' : 'sinistra') : '');
+function rampWait(s, it, k) {
+  const w = L.rampRest(s, it, k, pauseIn(s, it));
+  if (w.side && w.side === w.rest && !it.rampL) return `${restText(w.rest)} dopo ogni lato`;
+  const l = !it.uni ? '' : !L.RAMP[k].side ? 'lati di seguito' : it.rampL ? 'ora destra' : w.side ? `${restText(w.side)} tra i lati` : '';
+  return [l, w.rest ? `${l ? 'poi' : 'recupero'} ${restText(w.rest)}` : ''].filter(Boolean).join(', ');
+}
+// La serie di avvicinamento che viene adesso, se hai iniziato a farle; -1 se non ce ne sono
+function rampNext(s, it) {
+  if (L.setsDone(it) || !L.rampItems(s).includes(it) || !(it.rampL || it.ramp?.some(Boolean))) return -1;
+  return it.rampL ? L.RAMP.findIndex((r) => r.side) : L.RAMP.findIndex((_, j) => !it.ramp[j]);
+}
 function rampHtml(s, it, b, i, list) {
   if (s.endedAt !== null || !list.includes(it) || L.setsDone(it) || it.stopped || L.RAMP.every((_, k) => it.ramp?.[k])) return '';
   const base = rampBase(s, it, { b, i });
   return `<div class="ramp"><p>Avvicinamento</p>${L.RAMP.map((r, k) => `<button data-act="ramp" data-b="${b}" data-i="${i}" data-n="${k}" aria-pressed="${!!it.ramp?.[k]}">
-    <span><b data-ramp="${k}">${rampText(base, r, it)}</b><small>${r.pct * 100}% · ${r.reps} rip.${it.uni ? ' per lato' : ''}</small><small data-rampl="${k}">${sideText(it.exId, rampAt(base, r, it))}</small></span>${it.ramp?.[k] ? CHECK : ''}</button>`).join('')}</div>`;
+    <span><b data-ramp="${k}">${rampText(base, r, it)}</b><small>${r.pct * 100}% · ${r.reps} rip.${it.uni ? ' per lato' : ''}</small><small data-rampl="${k}">${sideText(it.exId, rampAt(base, r, it))}</small>${it.ramp?.[k] ? '' : `<small>${rampWait(s, it, k)}</small>`}</span>${it.ramp?.[k] ? CHECK : ''}</button>`).join('')}</div>`;
 }
 function refreshRamp() {
   if (S.sel?.s !== 0) return;
@@ -550,11 +563,11 @@ function drawColumns() {
 function viewRest(s) {
   const p = S.sel, it = itemAt(s, p), t = S.timer, D = S.draft, kg = num(D.kg);
   // Se restano serie di avvicinamento, viene prima quella
-  const k = !L.setsDone(it) && L.rampItems(s).includes(it) && it.ramp?.some(Boolean) ? L.RAMP.findIndex((_, j) => !it.ramp[j]) : -1;
-  const next = k >= 0 ? `avvicinamento, ${rampText(kg, L.RAMP[k], it)} × ${L.RAMP[k].reps}`
+  const k = rampNext(s, it);
+  const next = k >= 0 ? `avvicinamento, ${rampText(kg, L.RAMP[k], it)} × ${L.RAMP[k].reps}${rampSide(s, it, L.RAMP[k]) ? `, ${rampSide(s, it, L.RAMP[k])}` : ''}`
     : `serie ${p.s + 1} di ${it.log.length}${p.side ? (p.side === 'L' ? ', sinistra' : ', destra') : ''}${D.reps ? `: ${kg === null ? `${D.reps} ripetizioni` : `${D.kg} × ${D.reps}`}` : ''}`;
   const side = sideText(it.exId, k >= 0 ? rampAt(kg, L.RAMP[k], it) : kg);
-  return `<div id="level"></div><div class="rest-in"><div class="rest-top"><h1>${t.side ? 'Cambio lato' : 'Recupero'}${it.uni && k < 0 ? `<small>${t.side ? 'pausa tra i lati' : 'serie finita'}</small>` : ''}</h1><button class="btn" data-act="peek">Vedi la seduta</button></div>
+  return `<div id="level"></div><div class="rest-in"><div class="rest-top"><h1>${t.side ? 'Cambio lato' : 'Recupero'}${it.uni && (t.side || k < 0) ? `<small>${t.side ? 'pausa tra i lati' : 'serie finita'}</small>` : ''}</h1><button class="btn" data-act="peek">Vedi la seduta</button></div>
     <div class="t" id="time">${L.clock(L.remaining(t))}</div>
     <div class="rest-next">${stairsOf(s, p)}<p><b>${esc(nameOf(it))}</b>${next}${side ? `<br>${side}` : ''}</p></div></div>`;
 }
@@ -582,12 +595,12 @@ function viewSession(s) {
       const on = S.sel?.b === bi && S.sel?.i === ii;
       const memo = [it.pain !== null ? `Fastidio ${it.pain}/10` : '', it.gave ? 'Ha ceduto / si stacca' : '', it.weak ? 'Meno forza' : '', it.note].filter(Boolean).join(' · ');
       const old = prev[0]?.item.note, ex = byId(it.exId), tech = ex?.note, tip = videoTip(ex);
-      const pause = it.uni ? pauseOf(ex) : 0, state = on ? 'now-on' : L.isComplete(it) || it.stopped ? 'over' : '';
+      const pause = it.uni ? pauseOf(ex, b.rest) : 0, state = on ? 'now-on' : L.isComplete(it) || it.stopped ? 'over' : '';
       const n = L.setsDone(it), notes = [tech, tip && `Video: ${tip}.`, old && !edit ? `Nota precedente: ${old}` : ''].filter(Boolean);
       if (!edit && !on) return `<button class="row ex-mini ${state}" data-act="focusex" ${ref}><span><b>${esc(nameOf(it))}</b><small>${[target(it, it.uni), memo ? esc(memo) : '', mon.has(it.exId) && it.pain === null && n ? 'fastidio da segnare' : ''].filter(Boolean).join(' · ')}</small></span>
         <span class="end">${L.isComplete(it) ? CHECK : it.stopped ? 'interrotto' : n ? `${n} di ${it.log.length}` : ''}</span></button>`;
       return `<article class="ex ${state}"><div class="ex-top"><div class="ex-name"><h3>${esc(nameOf(it))}</h3>${videoLink(ex)}</div>
-        <p>${target(it, it.uni)}${it.unit !== 'kg' ? ` · ${UNITS[it.unit].label}` : ''} · margine ${L.rirLabel(it.rir)}${b.items.length > 1 || it.uni ? '' : ` · recupero ${restText(b.rest)}`}${it.uni ? `<br>${[pause ? `${restText(pause)} tra i lati` : '', b.items.length > 1 ? '' : `${restText(b.rest)} a serie finita`].filter(Boolean).join(', poi ')}` : ''}</p></div>
+        <p>${target(it, it.uni)}${it.unit !== 'kg' ? ` · ${UNITS[it.unit].label}` : ''} · margine ${L.rirLabel(it.rir)}${b.items.length > 1 || it.uni ? '' : ` · recupero ${restText(b.rest)}`}${it.uni ? `<br>${pause === b.rest ? `recupero ${restText(pause)} dopo ogni lato` : [pause ? `${restText(pause)} tra i lati` : '', b.items.length > 1 ? '' : `${restText(b.rest)} a serie finita`].filter(Boolean).join(', poi ')}` : ''}</p></div>
         ${tipHtml(s, it, bi, ii)}${lowerTip(s, it, bi, ii)}${rampHtml(s, it, bi, ii, ramps)}
         ${on ? '<div id="gauges"></div>' : ''}${compareHtml(s, it, bi, ii, prev, edit)}
         ${memo ? `<p class="memo">${esc(memo)}</p>` : ''}
@@ -627,7 +640,7 @@ function renderDock() {
   }
   if (t) {
     const left = L.remaining(t);
-    h += `<div class="timer ${over ? 'over' : 'run'}"><div class="t" id="time">${over ? '+' : ''}${L.clock(left)}<small>${t.side ? (over ? 'Tocca all\'altro lato' : 'Cambio lato') : over ? 'Recupero finito' : S.sel ? `Poi serie ${S.sel.s + 1} di ${itemAt(s, S.sel).log.length}` : 'Recupero'}</small></div>
+    h += `<div class="timer ${over ? 'over' : 'run'}"><div class="t" id="time">${over ? '+' : ''}${L.clock(left)}<small>${t.side ? (over ? 'Tocca all\'altro lato' : 'Cambio lato') : over ? 'Recupero finito' : S.sel && rampNext(s, itemAt(s, S.sel)) >= 0 ? 'Poi avvicinamento' : S.sel ? `Poi serie ${S.sel.s + 1} di ${itemAt(s, S.sel).log.length}` : 'Recupero'}</small></div>
       ${over ? HALT : '<button data-act="tadd" data-n="-15" aria-label="Togli 15 secondi">−15</button><button data-act="tadd" data-n="15" aria-label="Aggiungi 15 secondi">+15</button><button data-act="tstop">Salta</button>'}</div>`;
   }
   if (closed || !working) { /* niente campi */ } else if (S.sel) {
@@ -1002,7 +1015,7 @@ function exerciseSheet(id) {
     <label class="check"><span><b>Un lato alla volta</b><small>Registra sinistra e destra separate.</small></span><input type="checkbox" id="f-uni" ${e.uni ? 'checked' : ''}></label>
     <label class="check"><span><b>Segui il fastidio</b><small>Chiede il fastidio a fine esercizio e il giorno dopo.</small></span><input type="checkbox" id="f-mon" ${e.monitored ? 'checked' : ''}></label>
     <div class="fields"><label class="wide">Nota tecnica<textarea class="f" id="f-note" maxlength="1000">${esc(e.note)}</textarea></label>
-      <label class="wide">Pausa tra i lati, se ne fai uno alla volta (secondi, 0 per nessuna)<input class="f" id="f-pause" inputmode="numeric" autocomplete="off" value="${e.pause ?? PAUSE}"></label>
+      <label class="wide">Pausa tra i lati, se ne fai uno alla volta (secondi, 0 per nessuna)<input class="f" id="f-pause" inputmode="numeric" autocomplete="off" placeholder="Come il recupero" value="${e.pause ?? ''}"></label>
       <label class="wide">Video, link<input class="f" id="f-video" type="url" inputmode="url" autocomplete="off" autocapitalize="off" maxlength="500" placeholder="https://" value="${esc(videoOf(e))}"></label></div>
     ${videoTip(e) ? `<p class="soft">Video: ${esc(videoTip(e))}.</p>` : ''}${id ? `<div class="stack">${videoLink(e, 'btn', 'Guarda il video')}</div>` : ''}
     <details><summary>Alternative (${e.alts.length})</summary>${MUSCLES.map((m) => { const l = others.filter((x) => x.muscle === m); return l.length ? `<h3>${m}</h3>${l.map(pick).join('')}` : ''; }).join('')}</details>
@@ -1041,7 +1054,7 @@ function viewPlan() {
       <label>Tipo<select class="f" id="ptype">${options(TYPES, w.type)}</select></label>
       <label class="wide">Riscaldamento (non conta nel volume)<input class="f" id="pwarm" maxlength="300" value="${esc(w.warmup)}"></label></div></div>
     ${w.blocks.map((b, bi) => `<section class="block"><header>${b.items.length > 1 ? 'In coppia · ' : ''}recupero ${restText(b.rest)}</header>
-      <div class="rows">${b.items.map((i, ii) => { const e = byId(i.exId); return `<button class="row" data-act="slot" data-b="${bi}" data-i="${ii}"><span><b>${esc(e.name)}</b><small>${target(i, e.uni)}${pauseOf(e) ? ` · ${restText(pauseOf(e))} tra i lati` : ''}${
+      <div class="rows">${b.items.map((i, ii) => { const e = byId(i.exId); return `<button class="row" data-act="slot" data-b="${bi}" data-i="${ii}"><span><b>${esc(e.name)}</b><small>${target(i, e.uni)}${e.uni && e.pause ? ` · ${restText(e.pause)} tra i lati` : ''}${
         i.kg !== null ? ` · ${fmt(i.kg)} ${UNITS[e.unit].label}` : UNITS[e.unit].load ? '' : ` · ${UNITS[e.unit].label}`}${i.early ? `<br>${esc(earlyText(i))}` : ''}</small></span><span class="end">›</span></button>`; }).join('')}</div>
       <div class="mini"><button data-act="mv" data-b="${bi}" data-n="-1" ${bi ? '' : 'disabled'}>Sposta su</button><button data-act="mv" data-b="${bi}" data-n="1" ${bi < w.blocks.length - 1 ? '' : 'disabled'}>Sposta giù</button>
       ${b.items.length > 1 ? `<button data-act="split" data-b="${bi}">Separa</button>` : `<button data-act="join" data-b="${bi}" ${bi ? '' : 'disabled'}>Unisci sopra</button>`}</div></section>`).join('')}
@@ -1050,13 +1063,13 @@ function viewPlan() {
 }
 function slotSheet() {
   const s = S.slot, isNew = s.b === null, { b, i } = s, ex = exOf(s.exId);
-  const f = (k, n, v, mode = 'numeric') => `<label>${n}<input class="f" id="f-${k}" inputmode="${mode}" autocomplete="off" value="${esc(v)}"></label>`;
+  const f = (k, n, v, mode = 'numeric', hint = '') => `<label>${n}<input class="f" id="f-${k}" inputmode="${mode}" autocomplete="off" placeholder="${hint}" value="${esc(v)}"></label>`;
   sheet(`<h2>${isNew ? 'Aggiungi esercizio' : 'Modifica esercizio'}</h2><div class="fields">
     <div class="wide chosen"><span><b>${esc(ex.name)}</b><small>${esc(ex.muscle)} · ${UNITS[ex.unit].name}</small></span>${videoLink(ex)}<button data-act="changeex">Cambia</button></div>
     ${f('sets', 'Serie', s.sets)}${ex.uni ? f('kg', 'Kg iniziali', s.kg, 'decimal') : f('rest', 'Recupero (secondi)', s.rest)}
     ${f('min', 'Ripetizioni minime', s.min)}${f('max', 'Ripetizioni massime', s.max)}
-    ${ex.uni ? `${f('pause', 'Pausa tra i lati (s)', pauseOf(ex))}${f('rest', 'Recupero a serie finita (s)', s.rest)}` : f('kg', 'Kg iniziali', s.kg, 'decimal')}</div>
-    ${ex.uni ? '<p class="soft">Una serie è sinistra più destra: prima la pausa per cambiare lato, poi il recupero. La pausa vale per questo esercizio in tutte le schede.</p>' : ''}
+    ${ex.uni ? `${f('pause', 'Pausa tra i lati (s)', ex.pause ?? '', 'numeric', 'Uguale')}${f('rest', 'Recupero a serie finita (s)', s.rest)}` : f('kg', 'Kg iniziali', s.kg, 'decimal')}</div>
+    ${ex.uni ? '<p class="soft">Una serie è sinistra più destra. Se lasci vuota la pausa tra i lati, è uguale al recupero. Se la scrivi, vale per questo esercizio in tutte le schede.</p>' : ''}
     ${s.early ? `<label class="check"><span><b>Variante iniziale</b><small>${esc(earlyText(s))}</small></span><input type="checkbox" id="f-early" checked></label>` : ''}
     <p class="soft">I kg iniziali valgono solo finché l'esercizio non ha uno storico.</p>
     <div class="stack"><button class="btn main" data-act="saveslot">Salva</button>
@@ -1202,11 +1215,13 @@ const actions = {
     render();
   },
   ramp(d) {
-    const s = current(), it = itemAt(s, pos(d)), k = +d.n, on = !it.ramp?.[k];
-    it.ramp = L.RAMP.map((_, j) => (j === k ? on : !!it.ramp?.[j]));
+    const s = current(), it = itemAt(s, pos(d)), r = L.doRamp(s, it, +d.n, pauseIn(s, it));
     saveSession(s);
     unlockAudio();
-    if (on) setTimer({ end: Date.now() + L.RAMP[k].rest * 1000, total: L.RAMP[k].rest });
+    if (r) {
+      S.peek = false;
+      setTimer(r.wait ? { end: Date.now() + r.wait * 1000, total: r.wait, ...(r.side && { side: true }) } : null);
+    }
     render();
   },
   rir: (d) => { S.draft.rir = S.draft.rir === +d.n ? null : +d.n; renderDock(); },
@@ -1225,9 +1240,9 @@ const actions = {
       const next = L.nextSet(s, at), rest = L.restAfter(s, at, next);
       select(next);
       // Con i lati separati il recupero parte quando la serie è finita da entrambe le parti
-      // A metà parte solo la pausa breve per cambiare lato
+      // A metà parte la pausa tra i lati
       const full = L.isFull(it, it.log[at.s]), swap = !full && next && next.b === at.b && next.i === at.i && next.s === at.s;
-      const wait = full ? next && rest : swap && pauseOf(byId(it.exId));
+      const wait = full ? next && rest : swap && pauseIn(s, it);
       if (!old) setTimer(wait ? { end: Date.now() + wait * 1000, total: wait, ...(swap && { side: true }) } : null);
     } else select(null);
     render();
@@ -1539,15 +1554,15 @@ const actions = {
     if (S.exercises.some((e) => e.id !== d.id && same(e.name, name))) { toast('Esiste già un esercizio con questo nome.'); return; }
     if (!(step >= 0.1 && step <= 100)) { toast('Controlla lo scatto minimo.'); return; }
     const video = $('f-video').value.trim();
-    const pause = num($('f-pause').value);
-    if (!Number.isInteger(pause) || pause > 600) { toast('Controlla la pausa tra i lati.'); return; }
+    const typed = $('f-pause').value.trim(), pause = num(typed);
+    if (typed && (!Number.isInteger(pause) || pause > 600)) { toast('Controlla la pausa tra i lati.'); return; }
     if (video && !isVideoUrl(video)) { toast('Il link del video deve iniziare con https://'); return; }
     const e = {
       id: d.id || L.uid(), name, step, muscle: $('f-muscle').value, unit: $('f-unit').value, uni: $('f-uni').checked, monitored: $('f-mon').checked, note: $('f-note').value.trim(),
       alts: [...document.querySelectorAll('[data-alt]:checked')].map((x) => x.dataset.alt), archived: byId(d.id)?.archived || false,
     };
     if (video !== defaultVideo(e.id)) e.video = video;
-    if (pause !== PAUSE) e.pause = pause;
+    if (typed) e.pause = pause;
     if (e.unit === 'kg' && $('f-bar').value !== defaultBar(e.id)) e.bar = $('f-bar').value;
     if (d.id) S.exercises[S.exercises.findIndex((x) => x.id === d.id)] = e; else S.exercises.push(e);
     closeSheet();
@@ -1658,13 +1673,13 @@ const actions = {
     const g = (k) => $(`f-${k}`).value.trim(), int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
     const sets = num(g('sets')), min = num(g('min')), max = num(g('max')), rest = num(g('rest')), kg = num(g('kg')), pause = $('f-pause') ? num(g('pause')) : null;
     const bad = !int(sets, 1, 20) ? 'Serie: da 1 a 20.' : !int(min, 1, 200) || !int(max, 1, 200) || min > max ? 'Controlla le ripetizioni.'
-      : !int(rest, 0, 3600) ? 'Recupero: da 0 a 3600 secondi.' : $('f-pause') && !int(pause, 0, 600) ? 'Pausa tra i lati: da 0 a 600 secondi.' : g('kg') && (kg === null || kg > 1000) ? 'Controlla i kg iniziali.' : '';
+      : !int(rest, 0, 3600) ? 'Recupero: da 0 a 3600 secondi.' : $('f-pause') && g('pause') && !int(pause, 0, 600) ? 'Pausa tra i lati: da 0 a 600 secondi.' : g('kg') && (kg === null || kg > 1000) ? 'Controlla i kg iniziali.' : '';
     if (bad) { toast(bad); return; }
     const { b, i, exId, early } = S.slot, blocks = planNow().blocks, old = b === null ? null : blocks[b].items[i];
     const slot = { slotId: old?.slotId || L.uid(), exId, sets, min, max, kg, early: $('f-early')?.checked ? early : null };
     if (old) { blocks[b].items[i] = slot; blocks[b].rest = rest; } else blocks.push({ rest, items: [slot] });
     own(exId);
-    if (pause !== null) { const e = byId(exId); if (pause === PAUSE) delete e.pause; else e.pause = pause; }
+    if ($('f-pause')) { const e = byId(exId); if (pause === null) delete e.pause; else e.pause = pause; }
     closeSheet();
     if (await saveKv('plan', 'exercises')) toast('Scheda salvata');
     render();
