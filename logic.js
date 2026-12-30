@@ -389,6 +389,9 @@ export function exerciseHistory(sessions, exId) {
     return items.length ? { x: s.startedAt, sets: items.flatMap(entries), pain: maxPain(items) } : null;
   }).filter(Boolean);
 }
+// Gradini dello storico: la serie migliore delle ultime sedute. v serve solo per l'altezza.
+export const stepOf = (e) => ({ kg: e.kg || 0, reps: e.reps, v: e.kg ? e.kg * (1 + e.reps / 30) : e.reps });
+export const steps = (sessions, exId, skip = null, n = 5) => exerciseHistory(sessions.filter((s) => s.id !== skip), exId).slice(-n).map((h) => stepOf(best(h)));
 export function metric(hist, kind) {
   return hist.map((h) => {
     if (kind === 'pain') return h.pain === null ? null : { x: h.x, y: h.pain };

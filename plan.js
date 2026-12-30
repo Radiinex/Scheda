@@ -1,15 +1,16 @@
 // Archivio esercizi e scheda iniziale. Servono solo al primo avvio:
 // dopo, valgono le modifiche fatte nell'app.
+import { CATALOG } from './catalog.js';
 
 export const MUSCLES = [
-  'Petto', 'Schiena', 'Quadricipiti', 'Femorali', 'Glutei', 'Polpacci',
-  'Deltoidi laterali', 'Bicipiti', 'Tricipiti', 'Altro',
+  'Petto', 'Schiena', 'Quadricipiti', 'Femorali', 'Glutei', 'Adduttori', 'Polpacci',
+  'Deltoidi anteriori', 'Deltoidi laterali', 'Deltoidi posteriori', 'Trapezi', 'Bicipiti', 'Tricipiti', 'Avambracci', 'Addominali', 'Altro',
 ];
 
 // Tipo di carico. `load`: i kg sono obbligatori.
 export const UNITS = {
   kg: { label: 'kg', name: 'Kg totali', load: true },
-  mano: { label: 'kg per mano', name: 'Kg per mano (due manubri)', load: true },
+  mano: { label: 'kg per mano', name: 'Kg per mano', load: true },
   uno: { label: 'kg, un manubrio', name: 'Un solo manubrio', load: true },
   corpo: { label: 'corpo libero', name: 'Corpo libero', load: false },
   elastico: { label: 'elastico', name: 'Elastico', load: false },
@@ -66,6 +67,19 @@ export function defaultExercises() {
   ];
 }
 
+// Tutti gli esercizi tra cui scegliere: quelli iniziali più il catalogo. Entrano nell'archivio solo quando li usi.
+export const POOL = [
+  ...defaultExercises(),
+  ...CATALOG.map(([id, name, muscle, unit, step, uni, , , , note]) => ({ id, name, muscle, unit, step, uni: !!uni, monitored: false, note, alts: [], archived: false })),
+];
+const ENGLISH = new Map(CATALOG.map((r) => [r[0], r[8]]));
+const plain = (s) => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+// Ogni parola cercata deve comparire nel nome, nel muscolo o nel nome inglese
+export function matches(e, query) {
+  const text = plain(`${e.name} ${e.muscle} ${ENGLISH.get(e.id) || ''}`);
+  return plain(query).split(/\s+/).every((w) => text.includes(w));
+}
+
 // Fino alla 3.2 gli scatti erano 1 e 2,5 kg. Chi li aveva lasciati così passa ai nuovi; quelli cambiati a mano restano.
 const WAS_1 = ['alzate-cavo', 'curl-bayesian', 'estensione-braccio', 'estensione-incrociata', 'estensioni-testa'];
 const STEPS = Object.fromEntries(defaultExercises().filter((e) => e.unit !== 'corpo' && e.unit !== 'elastico').map((e) => [e.id, e.step]));
@@ -115,6 +129,7 @@ const VIDEOS = {
   'estensioni-testa': ['jioCqlKKrJc'],
   'pushdown-corda': ['vPeQu_L-1n0'],
 };
+for (const r of CATALOG) if (r[6]) VIDEOS[r[0]] = r[7] ? [r[6], r[7]] : [r[6]];
 export const defaultVideo = (id) => (Object.hasOwn(VIDEOS, id) ? `https://www.youtube.com/watch?v=${VIDEOS[id][0]}` : '');
 // `video` manca: vale quello predefinito. Vuoto: nessun video.
 export const videoOf = (e) => (e ? e.video ?? defaultVideo(e.id) : '');

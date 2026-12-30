@@ -1,10 +1,10 @@
 // A ogni modifica di un file dell'app cambia VERSION: l'iPhone scarica la nuova
 // versione e la propone. I dati stanno in IndexedDB e qui non vengono mai toccati.
-const VERSION = '3.5.0';
+const VERSION = '4.0.0';
 const PREFIX = 'allenamenti-app-';
 const CACHE = PREFIX + VERSION;
 const FILES = [
-  './', './index.html', './style.css', './app.js', './logic.js', './plan.js', './db.js', './chart.js', './gauge.js',
+  './', './index.html', './style.css', './app.js', './logic.js', './plan.js', './catalog.js', './db.js', './chart.js', './level.js',
   './manifest.webmanifest',
   './icons/apple-touch-icon.png', './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png',
 ];
