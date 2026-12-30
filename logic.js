@@ -343,10 +343,10 @@ export function recommend(plan, sessions, today, answers = {}) {
   return pick('lower', `Negli ultimi 7 giorni hai già fatto ${times}: oggi Lower.`);
 }
 
-// Cosa toccherebbe domani, se oggi si fa `workout` (o riposo)
-export function recommendNext(plan, sessions, today, workout) {
-  const fake = workout ? [{ id: '', workoutId: workout.id, type: workout.type, startedAt: dayToMs(today), blocks: [{ items: [{ log: [{}] }] }] }] : [];
-  return recommend(plan, [...sessions, ...fake], addDays(today, 1));
+// La domanda sul tennis si fa solo nei giorni in cui la risposta cambia il consiglio
+export function tennisMatters(plan, sessions, today) {
+  const [yes, no] = [true, false].map((tennis) => recommend(plan, sessions, today, { tennis }).workout?.id);
+  return yes !== no;
 }
 
 /* ---------- Volume ---------- */

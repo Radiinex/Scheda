@@ -17,7 +17,7 @@ export function setColumn(el, { v, max, last, band }) {
   el.dataset.max = max;
   fill.style.height = pc(v);
   zone.hidden = !band;
-  if (band) { zone.style.bottom = pc(band[0] - 0.5); zone.style.top = `${Math.max(0, 100 - ((band[1] + 0.5) / max) * 100)}%`; }
+  if (band) { zone.style.bottom = pc(band[0]); zone.style.top = `${Math.max(0, 100 - (band[1] / max) * 100)}%`; }
   line.hidden = !last;
   if (last) line.style.bottom = pc(last);
 }

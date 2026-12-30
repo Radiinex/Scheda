@@ -492,3 +492,5 @@ dialog:focus { outline: 0; }
 .swipe.go { background: var(--red); color: var(--ground); }
 .swipe > .row { position: relative; background: var(--surface); color: var(--ink); touch-action: pan-y; transition: transform .18s ease-out; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .swipe > .slide { transition: none; }
+.col > em { min-height: 4px; }
+.rest-top h1 small { display: block; margin-top: 2px; font-size: 16px; font-weight: 500; letter-spacing: 0; }

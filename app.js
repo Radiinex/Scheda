@@ -1,5 +1,5 @@
 import * as L from './logic.js';
-import { MUSCLES, ORDERS, sortMuscles, UNITS, POOL, matches, defaultExercises, defaultPlan, defaultVideo, videoOf, videoTip, isVideoUrl, defaultPause, pauseOf, newStep, absProposal } from './plan.js';
+import { MUSCLES, ORDERS, sortMuscles, UNITS, POOL, matches, defaultExercises, defaultPlan, defaultVideo, videoOf, videoTip, isVideoUrl, PAUSE, pauseOf, newStep, absProposal } from './plan.js';
 import * as db from './db.js';
 import { lineChart } from './chart.js';
 import * as V from './level.js';
@@ -298,13 +298,12 @@ const back = (label = 'Altro') => `<button class="back" data-act="back">‹ ${la
 
 /* ---------- Seduta consigliata ---------- */
 
-const askNow = () => (S.ask?.day === L.dayKey() ? S.ask : { day: L.dayKey(), train: null, tennis: null });
+const askNow = () => (S.ask?.day === L.dayKey() ? S.ask : { day: L.dayKey(), tennis: null });
 
 function viewHome() {
   const act = live(), today = L.dayKey(), q = askNow();
   const done = S.sessions.filter((s) => s.endedAt !== null).sort((a, b) => b.startedAt - a.startedAt);
   const rec = act ? null : L.recommend(activePlan(), S.sessions, today, q);
-  const next = q.train && !act ? L.recommendNext(activePlan(), S.sessions, today, rec.workout) : null;
   const sub = (w) => {
     const l = done.find((s) => s.workoutId === w.id);
     return `${plural(w.blocks.reduce((t, b) => t + b.items.length, 0), 'esercizio', 'esercizi')} · ${l ? `ultima ${ago(l.startedAt)}` : 'mai fatta'}`;
@@ -317,8 +316,7 @@ function viewHome() {
     <div class="starts">${rec.workout ? `<button class="start next" data-act="start" data-id="${esc(rec.workout.id)}"><b>${esc(rec.workout.name)}</b><span>${sub(rec.workout)}</span>${homeStairs(rec.workout)}<i>Inizia</i></button>`
       : '<div class="start rest"><b>Riposo</b></div>'}</div>
     <p class="why">${esc(rec.reason)}</p>
-    <div class="card asks">${yn('train', 'Domani puoi allenarti?')}${yn('tennis', 'Domani giochi a tennis?')}
-      ${next ? `<p class="soft">Domani toccherebbe a ${esc(next.workout?.name || 'riposo')}.</p>` : ''}</div>`}
+    ${L.tennisMatters(activePlan(), S.sessions, today) ? `<div class="card asks">${yn('tennis', 'Domani giochi a tennis?')}</div>` : ''}`}
     ${others.length ? `<h2>${rec?.workout ? 'Oppure scegli tu' : 'Tutte le sedute'}</h2><div class="list">${others.map((w) =>
       `<button class="row" data-act="start" data-id="${esc(w.id)}"><span><b>${esc(w.name)}</b><small>${sub(w)}</small></span><span class="end">›</span></button>`).join('')}</div>` : ''}
     ${act ? '' : absNote()}${weekStrip(today)}${backupNote(done)}`;
@@ -510,7 +508,7 @@ function viewRest(s) {
   const k = !L.setsDone(it) && L.rampItems(s).includes(it) && it.ramp?.some(Boolean) ? L.RAMP.findIndex((_, j) => !it.ramp[j]) : -1;
   const next = k >= 0 ? `avvicinamento, ${rampText(kg, L.RAMP[k], it)} × ${L.RAMP[k].reps}`
     : `serie ${p.s + 1} di ${it.log.length}${p.side ? (p.side === 'L' ? ', sinistra' : ', destra') : ''}${D.reps ? `: ${kg === null ? `${D.reps} ripetizioni` : `${D.kg} × ${D.reps}`}` : ''}`;
-  return `<div id="level"></div><div class="rest-in"><div class="rest-top"><h1>${t.side ? 'Cambio lato' : 'Recupero'}</h1><button class="btn" data-act="peek">Vedi la seduta</button></div>
+  return `<div id="level"></div><div class="rest-in"><div class="rest-top"><h1>${t.side ? 'Cambio lato' : 'Recupero'}${it.uni && k < 0 ? `<small>${t.side ? 'pausa tra i lati' : 'serie finita'}</small>` : ''}</h1><button class="btn" data-act="peek">Vedi la seduta</button></div>
     <div class="t" id="time">${L.clock(L.remaining(t))}</div>
     <div class="rest-next">${stairsOf(s, p)}<p><b>${esc(nameOf(it))}</b>${next}</p></div></div>`;
 }
@@ -532,7 +530,7 @@ function viewSession(s) {
       if (!edit && !on) return `<button class="row ex-mini ${state}" data-act="focusex" ${ref}><span><b>${esc(nameOf(it))}</b><small>${[target(it, it.uni), memo ? esc(memo) : '', mon.has(it.exId) && it.pain === null && n ? 'fastidio da segnare' : ''].filter(Boolean).join(' · ')}</small></span>
         <span class="end">${L.isComplete(it) ? CHECK : it.stopped ? 'interrotto' : n ? `${n} di ${it.log.length}` : ''}</span></button>`;
       return `<article class="ex ${state}"><div class="ex-top"><div class="ex-name"><h3>${esc(nameOf(it))}</h3>${videoLink(ex)}</div>
-        <p>${target(it, it.uni)}${it.unit !== 'kg' ? ` · ${UNITS[it.unit].label}` : ''} · margine ${L.rirLabel(it.rir)}${b.items.length > 1 ? '' : ` · recupero ${restText(b.rest)}`}${pause ? ` · ${restText(pause)} tra i lati` : ''}</p></div>
+        <p>${target(it, it.uni)}${it.unit !== 'kg' ? ` · ${UNITS[it.unit].label}` : ''} · margine ${L.rirLabel(it.rir)}${b.items.length > 1 || it.uni ? '' : ` · recupero ${restText(b.rest)}`}${it.uni ? `<br>${[pause ? `${restText(pause)} tra i lati` : '', b.items.length > 1 ? '' : `${restText(b.rest)} a serie finita`].filter(Boolean).join(', poi ')}` : ''}</p></div>
         ${tipHtml(s, it, bi, ii)}${lowerTip(s, it, bi, ii)}${rampHtml(s, it, bi, ii, ramps)}
         ${on ? '<div id="gauges"></div>' : ''}${compareHtml(s, it, bi, ii, prev, edit)}
         ${memo ? `<p class="memo">${esc(memo)}</p>` : ''}
@@ -792,7 +790,7 @@ function exerciseSheet(id) {
     <label class="check"><span><b>Un lato alla volta</b><small>Registra sinistra e destra separate.</small></span><input type="checkbox" id="f-uni" ${e.uni ? 'checked' : ''}></label>
     <label class="check"><span><b>Segui il fastidio</b><small>Chiede il fastidio a fine esercizio e il giorno dopo.</small></span><input type="checkbox" id="f-mon" ${e.monitored ? 'checked' : ''}></label>
     <div class="fields"><label class="wide">Nota tecnica<textarea class="f" id="f-note" maxlength="1000">${esc(e.note)}</textarea></label>
-      <label class="wide">Pausa tra i lati, in secondi (0 per nessuna)<input class="f" id="f-pause" inputmode="numeric" autocomplete="off" value="${e.pause ?? defaultPause(e)}"></label>
+      <label class="wide">Pausa tra i lati, se ne fai uno alla volta (secondi, 0 per nessuna)<input class="f" id="f-pause" inputmode="numeric" autocomplete="off" value="${e.pause ?? PAUSE}"></label>
       <label class="wide">Video, link<input class="f" id="f-video" type="url" inputmode="url" autocomplete="off" autocapitalize="off" maxlength="500" placeholder="https://" value="${esc(videoOf(e))}"></label></div>
     ${videoTip(e) ? `<p class="soft">Video: ${esc(videoTip(e))}.</p>` : ''}${id ? `<div class="stack">${videoLink(e, 'btn', 'Guarda il video')}</div>` : ''}
     <details><summary>Alternative (${e.alts.length})</summary>${MUSCLES.map((m) => { const l = others.filter((x) => x.muscle === m); return l.length ? `<h3>${m}</h3>${l.map(pick).join('')}` : ''; }).join('')}</details>
@@ -831,7 +829,7 @@ function viewPlan() {
       <label>Tipo<select class="f" id="ptype">${options(TYPES, w.type)}</select></label>
       <label class="wide">Riscaldamento (non conta nel volume)<input class="f" id="pwarm" maxlength="300" value="${esc(w.warmup)}"></label></div></div>
     ${w.blocks.map((b, bi) => `<section class="block"><header>${b.items.length > 1 ? 'In coppia · ' : ''}recupero ${restText(b.rest)}</header>
-      <div class="rows">${b.items.map((i, ii) => { const e = byId(i.exId); return `<button class="row" data-act="slot" data-b="${bi}" data-i="${ii}"><span><b>${esc(e.name)}</b><small>${target(i, e.uni)}${
+      <div class="rows">${b.items.map((i, ii) => { const e = byId(i.exId); return `<button class="row" data-act="slot" data-b="${bi}" data-i="${ii}"><span><b>${esc(e.name)}</b><small>${target(i, e.uni)}${pauseOf(e) ? ` · ${restText(pauseOf(e))} tra i lati` : ''}${
         i.kg !== null ? ` · ${fmt(i.kg)} ${UNITS[e.unit].label}` : UNITS[e.unit].load ? '' : ` · ${UNITS[e.unit].label}`}${i.early ? `<br>${esc(earlyText(i))}` : ''}</small></span><span class="end">›</span></button>`; }).join('')}</div>
       <div class="mini"><button data-act="mv" data-b="${bi}" data-n="-1" ${bi ? '' : 'disabled'}>Sposta su</button><button data-act="mv" data-b="${bi}" data-n="1" ${bi < w.blocks.length - 1 ? '' : 'disabled'}>Sposta giù</button>
       ${b.items.length > 1 ? `<button data-act="split" data-b="${bi}">Separa</button>` : `<button data-act="join" data-b="${bi}" ${bi ? '' : 'disabled'}>Unisci sopra</button>`}</div></section>`).join('')}
@@ -843,8 +841,10 @@ function slotSheet() {
   const f = (k, n, v, mode = 'numeric') => `<label>${n}<input class="f" id="f-${k}" inputmode="${mode}" autocomplete="off" value="${esc(v)}"></label>`;
   sheet(`<h2>${isNew ? 'Aggiungi esercizio' : 'Modifica esercizio'}</h2><div class="fields">
     <div class="wide chosen"><span><b>${esc(ex.name)}</b><small>${esc(ex.muscle)} · ${UNITS[ex.unit].name}</small></span>${videoLink(ex)}<button data-act="changeex">Cambia</button></div>
-    ${f('sets', 'Serie', s.sets)}${f('rest', 'Recupero (secondi)', s.rest)}
-    ${f('min', 'Ripetizioni minime', s.min)}${f('max', 'Ripetizioni massime', s.max)}${f('kg', 'Kg iniziali', s.kg, 'decimal')}</div>
+    ${f('sets', 'Serie', s.sets)}${ex.uni ? f('kg', 'Kg iniziali', s.kg, 'decimal') : f('rest', 'Recupero (secondi)', s.rest)}
+    ${f('min', 'Ripetizioni minime', s.min)}${f('max', 'Ripetizioni massime', s.max)}
+    ${ex.uni ? `${f('pause', 'Pausa tra i lati (s)', pauseOf(ex))}${f('rest', 'Recupero a serie finita (s)', s.rest)}` : f('kg', 'Kg iniziali', s.kg, 'decimal')}</div>
+    ${ex.uni ? '<p class="soft">Una serie è sinistra più destra: prima la pausa per cambiare lato, poi il recupero. La pausa vale per questo esercizio in tutte le schede.</p>' : ''}
     ${s.early ? `<label class="check"><span><b>Variante iniziale</b><small>${esc(earlyText(s))}</small></span><input type="checkbox" id="f-early" checked></label>` : ''}
     <p class="soft">I kg iniziali valgono solo finché l'esercizio non ha uno storico.</p>
     <div class="stack"><button class="btn main" data-act="saveslot">Salva</button>
@@ -1215,7 +1215,7 @@ const actions = {
       alts: [...document.querySelectorAll('[data-alt]:checked')].map((x) => x.dataset.alt), archived: byId(d.id)?.archived || false,
     };
     if (video !== defaultVideo(e.id)) e.video = video;
-    if (pause !== defaultPause(e)) e.pause = pause;
+    if (pause !== PAUSE) e.pause = pause;
     if (d.id) S.exercises[S.exercises.findIndex((x) => x.id === d.id)] = e; else S.exercises.push(e);
     closeSheet();
     if (await saveKv('exercises')) toast('Esercizio salvato');
@@ -1316,14 +1316,15 @@ const actions = {
   },
   async saveslot() {
     const g = (k) => $(`f-${k}`).value.trim(), int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
-    const sets = num(g('sets')), min = num(g('min')), max = num(g('max')), rest = num(g('rest')), kg = num(g('kg'));
+    const sets = num(g('sets')), min = num(g('min')), max = num(g('max')), rest = num(g('rest')), kg = num(g('kg')), pause = $('f-pause') ? num(g('pause')) : null;
     const bad = !int(sets, 1, 20) ? 'Serie: da 1 a 20.' : !int(min, 1, 200) || !int(max, 1, 200) || min > max ? 'Controlla le ripetizioni.'
-      : !int(rest, 0, 3600) ? 'Recupero: da 0 a 3600 secondi.' : g('kg') && (kg === null || kg > 1000) ? 'Controlla i kg iniziali.' : '';
+      : !int(rest, 0, 3600) ? 'Recupero: da 0 a 3600 secondi.' : $('f-pause') && !int(pause, 0, 600) ? 'Pausa tra i lati: da 0 a 600 secondi.' : g('kg') && (kg === null || kg > 1000) ? 'Controlla i kg iniziali.' : '';
     if (bad) { toast(bad); return; }
     const { b, i, exId, early } = S.slot, blocks = planNow().blocks, old = b === null ? null : blocks[b].items[i];
     const slot = { slotId: old?.slotId || L.uid(), exId, sets, min, max, kg, early: $('f-early')?.checked ? early : null };
     if (old) { blocks[b].items[i] = slot; blocks[b].rest = rest; } else blocks.push({ rest, items: [slot] });
     own(exId);
+    if (pause !== null) { const e = byId(exId); if (pause === PAUSE) delete e.pause; else e.pause = pause; }
     closeSheet();
     if (await saveKv('plan', 'exercises')) toast('Scheda salvata');
     render();

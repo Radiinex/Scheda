@@ -148,10 +148,9 @@ export const videoTip = (e) => (e && e.video === undefined && Object.hasOwn(VIDE
 export const isVideoUrl = (v) => /^https:\/\/[^\s"'<>]+$/.test(v);
 
 // Pausa tra un lato e l'altro, in secondi. Si cambia nell'esercizio.
-// Vale per ogni esercizio a un lato: le gambe tolgono più fiato, quindi hanno di più.
-const LEGS = ['Quadricipiti', 'Femorali', 'Glutei', 'Adduttori', 'Polpacci'];
-export const defaultPause = (e) => (LEGS.includes(e.muscle) || e.id === 'curl-scott' ? 45 : 30);
-export const pauseOf = (e) => (e?.uni ? e.pause ?? defaultPause(e) : 0);
+// Vale per ogni esercizio a un lato.
+export const PAUSE = 60;
+export const pauseOf = (e) => (e?.uni ? e.pause ?? PAUSE : 0);
 
 export function defaultPlan() {
   let n = 0;
